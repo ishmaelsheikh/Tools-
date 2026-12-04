@@ -1,0 +1,1886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CompareTool</title>
+<!--
+  CompareTool — portable folder & text compare.
+  Single file, no installation, no external dependencies, works offline.
+  Best in Microsoft Edge / Google Chrome (File System Access API for saving & copying).
+-->
+<style>
+:root{
+  --bg:#1b1d21; --bg2:#22252a; --bg3:#2b2f36; --line:#363b43; --fg:#d8dce3; --mut:#8a919c; --acc:#5b9bff;
+  --del:#3b2226; --delh:#7d2e37; --ins:#1c3326; --insh:#2b6a40;
+  --red:#ff7b7b; --pur:#c792ff; --blu:#6ab0ff; --amb:#e3b341; --sel:#2c3e5c;
+  --h1:#24272c; --h2:#1f2125;
+  --mod:#33301f; --modh:#6b5a1e; --tl:rgba(199,146,255,.13); --tr:rgba(106,176,255,.13); --grn:#5bd17f;
+  --mono: ui-monospace,"Cascadia Mono","Cascadia Code",Consolas,monospace;
+}
+[data-theme=light]{
+  --bg:#ffffff; --bg2:#f3f4f6; --bg3:#e8eaee; --line:#d5d9e0; --fg:#1f2328; --mut:#6b7280; --acc:#2563eb;
+  --del:#ffebec; --delh:#ffb3b9; --ins:#e7f7eb; --insh:#9fe0b0;
+  --red:#d32f2f; --pur:#8e44ad; --blu:#1f6feb; --amb:#b7791f; --sel:#d6e4ff;
+  --h1:#f5f6f8; --h2:#eceef1;
+  --mod:#fff6d9; --modh:#ffd97a; --tl:rgba(142,68,173,.09); --tr:rgba(31,111,235,.08); --grn:#1a7f37;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button{background:var(--bg3);color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:4px 10px;font:inherit;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--acc)}
+button:disabled{opacity:.4;cursor:default}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+select,input[type=text]{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:3px 6px;font:inherit}
+label{display:inline-flex;align-items:center;gap:5px;color:var(--mut)}
+header{display:flex;align-items:center;gap:14px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;letter-spacing:.3px}
+.brand span{color:var(--acc)}
+.tabs{display:flex;gap:2px}
+.tabs button{border-radius:5px 5px 0 0;background:transparent;border-color:transparent;color:var(--mut)}
+.tabs button.on{background:var(--bg);border-color:var(--line);color:var(--fg)}
+.sp{flex:1}
+.view{display:none;flex:1;flex-direction:column;min-height:0}
+.view.on{display:flex}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.sep{width:1px;height:20px;background:var(--line);margin:0 3px}
+.status{padding:4px 10px;border-top:1px solid var(--line);background:var(--bg2);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status b{color:var(--fg);font-weight:600}
+.status .r{color:var(--red)} .status .p{color:var(--pur)} .status .b{color:var(--blu)}
+.paths{display:grid;border-bottom:1px solid var(--line);background:var(--bg)}
+.path{padding:5px 10px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.path:hover{color:var(--fg)}
+.path b{color:var(--fg);font-weight:600}
+.path .dirty{color:var(--amb)}
+.drop{outline:2px dashed var(--acc);outline-offset:-4px}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;height:100%;color:var(--mut);text-align:center;padding:30px;font-family:"Segoe UI",system-ui,sans-serif;font-size:13px}
+.empty-state h2{margin:0;color:var(--fg);font-weight:600;font-size:18px}
+.empty-state .btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+/* ---------- folder view ---------- */
+#folder .paths,.fhead,.fr{grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr)}
+.fhead{display:grid;background:var(--bg2);border-bottom:1px solid var(--line);color:var(--mut);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;padding-right:var(--sbw,0px)}
+.fc{display:grid;grid-template-columns:minmax(0,1fr) 78px 128px;align-items:center;padding:0 8px;overflow:hidden;min-width:0}
+.fhead .fc{padding-top:3px;padding-bottom:3px}
+.fbody{flex:1;overflow:auto;position:relative;outline:none}
+#f-spacer{position:relative;min-height:100%}
+.fr{display:grid;position:absolute;left:0;right:0;height:24px;line-height:24px;cursor:default;user-select:none}
+.fr:hover{background:var(--bg2)}
+.fr.sel{background:var(--sel)}
+.fc+.fmid{border-left:1px solid var(--line)} .fmid+.fc{border-left:1px solid var(--line)}
+.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw{display:inline-block;width:16px;text-align:center;color:var(--mut);cursor:pointer}
+.ic{margin-right:5px}
+.sz,.dt{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
+.dt.newer{color:var(--fg);font-weight:600}
+.fmid{text-align:center;font-weight:700;color:var(--mut)}
+.st-diff .nm,.st-diff .fmid,.st-err .fmid{color:var(--red)}
+.st-L .fmid,.st-L .nm{color:var(--pur)}
+.st-R .fmid,.st-R .nm{color:var(--blu)}
+.st-pend .nm{color:var(--mut)}
+.fc.none{background:repeating-linear-gradient(135deg,var(--h1) 0 6px,var(--h2) 6px 12px);opacity:.6}
+
+/* ---------- text view ---------- */
+#text .paths{grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);padding-right:14px}
+.twrap{flex:1;display:flex;min-height:0}
+.tbody{flex:1;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:19px;tab-size:4;outline:none}
+.blk{content-visibility:auto}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) 44px 52px minmax(0,1fr)}
+.ln{color:var(--mut);text-align:right;padding-right:8px;user-select:none;background:var(--bg2);font-size:11.5px}
+.c{white-space:pre-wrap;word-break:break-all;padding:0 8px;min-height:19px}
+.cd{background:var(--del)} .ci{background:var(--ins)}
+.cd mark{background:var(--delh);color:inherit;border-radius:2px}
+.ci mark{background:var(--insh);color:inherit;border-radius:2px}
+.fill{background:repeating-linear-gradient(135deg,var(--h1) 0 5px,var(--h2) 5px 10px)}
+.g{background:var(--bg2);display:flex;align-items:flex-start;justify-content:center;gap:1px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.cp{padding:0 4px;line-height:15px;font-size:12px;margin-top:1px;border-radius:3px}
+.row.cur .ln{background:var(--acc);color:#fff}
+.sk{color:var(--mut);background:var(--bg2);text-align:center;font-size:11.5px;padding:2px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-family:"Segoe UI",system-ui,sans-serif}
+.ovw{width:14px;position:relative;background:var(--bg2);border-left:1px solid var(--line);cursor:pointer;flex:none}
+.ovw i{position:absolute;left:2px;right:2px;min-height:2px;border-radius:1px}
+.ovw .od{background:var(--red)} .ovw .oi{background:#3fb950} .ovw .om{background:var(--amb)}
+.ovw .vp{position:absolute;left:0;right:0;border:1px solid var(--mut);background:rgba(128,128,128,.18);pointer-events:none;min-height:6px}
+
+/* ---------- dialogs / toast ---------- */
+dialog{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:0;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--bg2)}
+#ed{width:min(1100px,92vw);height:84vh}
+#ed[open]{display:flex;flex-direction:column}
+#ed-ta{flex:1;border:0;resize:none;background:var(--bg);color:var(--fg);font:12.5px/19px var(--mono);padding:10px;outline:none;tab-size:4;white-space:pre;overflow:auto}
+#help{width:min(720px,92vw)}
+#help .hb{padding:6px 20px 16px;max-height:75vh;overflow:auto}
+#help kbd{background:var(--bg3);border:1px solid var(--line);border-radius:3px;padding:0 5px;font:11.5px var(--mono)}
+#help td{padding:3px 12px 3px 0;vertical-align:top}
+#toasts{position:fixed;right:14px;bottom:36px;display:flex;flex-direction:column;gap:6px;z-index:10}
+.toast{background:var(--bg3);border:1px solid var(--line);border-left:3px solid var(--acc);padding:7px 12px;border-radius:5px;box-shadow:0 6px 20px rgba(0,0,0,.3);max-width:420px}
+.toast.err{border-left-color:var(--red)}
+.dirty{color:var(--amb)}
+
+/* ---------- 3-way merge view ---------- */
+#merge .paths{grid-template-columns:repeat(3,minmax(0,1fr))}
+#merge .path+.path{border-left:1px solid var(--line)}
+#m-pathL b{color:var(--pur)} #m-pathR b{color:var(--blu)}
+.mbody,.obody{flex:1;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:19px;tab-size:4;outline:none;min-height:0}
+.mreg{content-visibility:auto}
+.mcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.mcol{min-width:0;border-right:1px solid var(--line)}
+.mcol:last-child{border-right:0}
+.mcol.none{min-height:19px;background:repeating-linear-gradient(135deg,var(--h1) 0 5px,var(--h2) 5px 10px)}
+.ml,.ol{display:grid;grid-template-columns:52px minmax(0,1fr)}
+.mcol.chg{background:var(--mod)}
+.k-conflict:not(.res) .mcol.chg{background:var(--del)}
+.mcol mark{background:var(--modh);color:inherit;border-radius:2px}
+.mcol.pick{box-shadow:inset 3px 0 0 var(--acc)}
+.mhd{display:flex;align-items:center;gap:4px;padding:3px 8px;background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font:12px "Segoe UI",system-ui,sans-serif}
+.mhd .lbl{color:var(--amb);font-weight:600}
+.k-conflict .mhd .lbl{color:var(--red)}
+.k-conflict.res .mhd .lbl{color:var(--grn)}
+.mhd .using{color:var(--mut);margin-left:8px}
+.mhd button{padding:1px 7px;font-size:11.5px}
+.mhd button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.mreg.cur .mhd{box-shadow:inset 4px 0 0 var(--amb)}
+.msplit{height:6px;cursor:row-resize;background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line);flex:none}
+.msplit:hover{background:var(--acc)}
+.mout{display:flex;flex-direction:column;height:40%;min-height:90px;flex:none}
+.mout .dh span span{color:var(--mut)}
+.oL .c{background:var(--tl)} .oR .c{background:var(--tr)} .oB .c,.oM .c{background:var(--mod)}
+.oO .c{background:var(--bg3)} .oC .c{background:var(--ins)}
+.oX .c{background:var(--del)} .oX.mk .c{color:var(--red);font-weight:600}
+.oreg.cur .ln{background:var(--amb);color:#000}
+.banner{padding:4px 10px;background:var(--mod);color:var(--amb);font:12px "Segoe UI",system-ui,sans-serif}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span>⇄</span> CompareTool</div>
+  <nav class="tabs">
+    <button data-tab="folder" class="on">Folder Compare</button>
+    <button data-tab="text">Text Compare</button>
+    <button data-tab="merge">3-way Merge</button>
+  </nav>
+  <div class="sp"></div>
+  <button id="theme" title="Toggle light/dark">◐</button>
+  <button id="help-btn" title="Help (F1)">?</button>
+</header>
+
+<!-- ================= FOLDER VIEW ================= -->
+<section id="folder" class="view on">
+  <div class="toolbar">
+    <button id="f-pickL">📁 Left folder…</button>
+    <button id="f-pickR">📁 Right folder…</button>
+    <button id="f-swap" title="Swap sides">⇄ Swap</button>
+    <button id="f-rescan" title="Rescan (F5)">⟳ Rescan</button>
+    <span class="sep"></span>
+    <label>Show <select id="f-filter">
+      <option value="all">All</option><option value="diff">Differences</option>
+      <option value="same">Same</option><option value="orph">Orphans only</option></select></label>
+    <label>Compare <select id="f-mode">
+      <option value="content">Content (byte-by-byte)</option><option value="quick">Size &amp; date</option></select></label>
+    <label>Exclude <input type="text" id="f-excl" size="30" title="Comma-separated names, * and ? wildcards"></label>
+    <span class="sep"></span>
+    <button id="f-expand">Expand all</button>
+    <button id="f-collapse">Collapse all</button>
+    <span class="sep"></span>
+    <button id="f-open" title="Open file pair in Text Compare (Enter)">Open diff</button>
+    <button id="f-copyR" title="Copy selected item to the right">Copy →</button>
+    <button id="f-copyL" title="Copy selected item to the left">← Copy</button>
+  </div>
+  <div class="paths">
+    <div class="path" id="f-pathL" data-side="L"></div><div></div>
+    <div class="path" id="f-pathR" data-side="R"></div>
+  </div>
+  <div class="fhead">
+    <div class="fc"><span>Name</span><span class="sz">Size</span><span class="dt">Modified</span></div>
+    <div class="fmid"></div>
+    <div class="fc"><span>Name</span><span class="sz">Size</span><span class="dt">Modified</span></div>
+  </div>
+  <div class="fbody" id="f-body" tabindex="0"><div id="f-spacer"></div></div>
+  <div class="status" id="f-status">Ready</div>
+</section>
+
+<!-- ================= TEXT VIEW ================= -->
+<section id="text" class="view">
+  <div class="toolbar">
+    <button id="t-openL">📄 Open left…</button>
+    <button id="t-openR">📄 Open right…</button>
+    <button id="t-editL" title="Edit / paste left text">✎ Edit left</button>
+    <button id="t-editR" title="Edit / paste right text">✎ Edit right</button>
+    <button id="t-saveL">💾 Save left</button>
+    <button id="t-saveR">💾 Save right</button>
+    <button id="t-swap" title="Swap sides">⇄ Swap</button>
+    <button id="t-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <span class="sep"></span>
+    <button id="t-prev" title="Previous difference (F7 / Alt+↑)">▲ Prev</button>
+    <button id="t-next" title="Next difference (F8 / Alt+↓)">▼ Next</button>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="o-only"> Differences only</label>
+    <label><input type="checkbox" id="o-ws"> Ignore whitespace</label>
+    <label><input type="checkbox" id="o-case"> Ignore case</label>
+  </div>
+  <div class="paths">
+    <div class="path" id="t-pathL" data-side="L"></div><div></div>
+    <div class="path" id="t-pathR" data-side="R"></div>
+  </div>
+  <div class="twrap">
+    <div class="tbody" id="t-body" tabindex="0"></div>
+    <div class="ovw" id="t-ovw" title="Difference map — click to jump"></div>
+  </div>
+  <div class="status" id="t-status">Ready</div>
+</section>
+
+<!-- ================= 3-WAY MERGE VIEW ================= -->
+<section id="merge" class="view">
+  <div class="toolbar">
+    <button id="m-openL">📄 Left…</button>
+    <button id="m-openO">📄 Base…</button>
+    <button id="m-openR">📄 Right…</button>
+    <button id="m-openC" title="Open a file that contains Git-style conflict markers">⚠ Open conflicted file…</button>
+    <button id="m-swap" title="Swap left and right">⇄ Swap</button>
+    <button id="m-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <span class="sep"></span>
+    <button id="m-prev" title="Previous change (F7 / Alt+↑)">▲ Prev</button>
+    <button id="m-next" title="Next change (F8 / Alt+↓)">▼ Next</button>
+    <button id="m-nextc" title="Next unresolved conflict (Shift+F8)">⚠ Next conflict</button>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="m-only"> Changes only</label>
+    <span class="sep"></span>
+    <label>All unresolved →</label>
+    <button id="m-allL">Left</button><button id="m-allR">Right</button>
+  </div>
+  <div class="paths">
+    <div class="path" id="m-pathL" data-side="L"></div>
+    <div class="path" id="m-pathO" data-side="O"></div>
+    <div class="path" id="m-pathR" data-side="R"></div>
+  </div>
+  <div class="mbody" id="m-body" tabindex="0"></div>
+  <div class="msplit" id="m-split" title="Drag to resize"></div>
+  <div class="mout" id="m-outwrap">
+    <div class="dh"><span id="m-oname"></span><span class="sp"></span>
+      <button id="m-edit">✎ Edit output</button>
+      <button id="m-save" class="pri" title="Save (Ctrl+S)">💾 Save</button>
+      <button id="m-saveas">Save as…</button></div>
+    <div class="obody" id="m-obody"></div>
+  </div>
+  <div class="status" id="m-status">Ready</div>
+</section>
+
+<dialog id="ed">
+  <div class="dh"><b id="ed-title">Edit</b><span class="sp"></span>
+    <span style="color:var(--mut);font-size:12px">Ctrl+Enter to apply</span>
+    <button id="ed-cancel">Cancel</button><button id="ed-ok" class="pri">Apply</button></div>
+  <textarea id="ed-ta" spellcheck="false" wrap="off"></textarea>
+</dialog>
+
+<dialog id="help">
+  <div class="dh"><b>CompareTool — Help</b><span class="sp"></span><button id="help-close">Close</button></div>
+  <div class="hb">
+    <p>A portable, install-free folder and text compare tool. Everything runs locally in your browser; no file ever leaves your machine.</p>
+    <h3>Folder Compare</h3>
+    <p>Pick (or drag &amp; drop) a folder onto each side. Files are compared by <b>content</b> (byte-by-byte) or by <b>size &amp; date</b>.
+    Colours: <span style="color:var(--red)">red ≠ different</span>, <span style="color:var(--pur)">purple ◀ left only</span>,
+    <span style="color:var(--blu)">blue ▶ right only</span>, plain = identical. Bold date = newer file.
+    Double-click a file to open it in Text Compare. <i>Copy →</i> / <i>← Copy</i> copy the selected file or folder (asks for write permission once).</p>
+    <h3>Text Compare</h3>
+    <p>Open, drop, or paste text into either side. Use » / « in the middle gutter to copy a block across, double-click a line to edit, then save.
+    Binary files are shown as a hex dump. Encoding (UTF-8, UTF-16, Windows-1252), BOM and line endings are preserved on save.</p>
+    <h3>3-way Merge</h3>
+    <p>Load <b>Left</b> (your version), <b>Base</b> (the common ancestor) and <b>Right</b> (their version), or open a single file that
+    contains Git conflict markers (<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> … <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>). Changes made on only one side,
+    or identically on both, merge automatically. Overlapping changes are <span style="color:var(--red)">conflicts</span>: pick Left, Right,
+    both (in either order), Base, or edit the block by hand. The output pane at the bottom shows the result; unresolved conflicts are written with
+    conflict markers. Tip: <code>git config merge.conflictStyle diff3</code> makes Git include the base in conflicted files.</p>
+    <p><b>As Git's mergetool:</b> <code>git mergetool</code> opens each conflicted file here (via <code>CompareTool-git.ps1</code>).
+    Resolve, <b>Save</b>, then press <b>✓ Done – back to Git</b>. Git marks the file resolved only if it was saved without conflict markers.
+    <code>git difftool -t comparetool</code> shows diffs the same way.</p>
+    <h3>Keyboard</h3>
+    <table>
+      <tr><td><kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td>Folder / Text / Merge view</td></tr>
+      <tr><td><kbd>Shift</kbd>+<kbd>F8</kbd></td><td>Next unresolved conflict (merge)</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>→</kbd> (merge)</td><td>Take left / right for the current block</td></tr>
+      <tr><td><kbd>F8</kbd> or <kbd>Alt</kbd>+<kbd>↓</kbd></td><td>Next difference</td></tr>
+      <tr><td><kbd>F7</kbd> or <kbd>Alt</kbd>+<kbd>↑</kbd></td><td>Previous difference</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>→</kbd> / <kbd>Alt</kbd>+<kbd>←</kbd></td><td>Copy current difference to right / left</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save modified side(s)</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo last change (text)</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <kbd>Enter</kbd></td><td>Navigate / expand / open in folder tree</td></tr>
+      <tr><td><kbd>F5</kbd></td><td>Rescan folders</td></tr>
+    </table>
+    <h3>Notes</h3>
+    <p>Browsers do not reveal full disk paths, so only folder/file names are shown. Saving and copying need Microsoft Edge or Google Chrome;
+    other browsers fall back to read-only folder compare and download-on-save.</p>
+  </div>
+</dialog>
+
+<input type="file" id="t-in" hidden>
+<input type="file" id="f-in" hidden webkitdirectory multiple>
+<div id="toasts"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Utilities
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'};
+const esc = s => String(s).replace(/[&<>"]/g, c => ESC[c]);
+const hasFS = typeof window.showDirectoryPicker === 'function';
+let GIT = null; // set when opened by CompareTool-git.ps1 as a Git mergetool / difftool
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('ct.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('ct.' + k, JSON.stringify(v)); } catch {} }
+};
+function fmtSize(n) {
+  if (n == null) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+}
+const dateFmt = new Intl.DateTimeFormat(undefined, {year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'});
+const fmtDate = t => t ? dateFmt.format(t) : '';
+function toast(msg, kind) {
+  const d = document.createElement('div');
+  d.className = 'toast' + (kind ? ' ' + kind : '');
+  d.textContent = msg;
+  $('#toasts').appendChild(d);
+  setTimeout(() => d.remove(), kind === 'err' ? 6000 : 3000);
+}
+async function ensurePerm(h, mode) {
+  if (!h || !h.queryPermission) return true;
+  const o = { mode };
+  if ((await h.queryPermission(o)) === 'granted') return true;
+  return (await h.requestPermission(o)) === 'granted';
+}
+function makeExcl(s) {
+  const regs = s.split(',').map(x => x.trim()).filter(Boolean).map(p =>
+    new RegExp('^' + p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'));
+  return name => regs.some(r => r.test(name));
+}
+
+/* =====================================================================
+   Diff engine — Myers O(ND) with patience-diff anchoring
+   Ops: 0 = equal, 1 = delete (left only), 2 = insert (right only)
+   ===================================================================== */
+const Diff = (() => {
+  // Classic Myers with per-step V snapshots for backtracking. Returns null if D exceeds maxD.
+  function myers(A, B, maxD) {
+    const N = A.length, M = B.length, ops = [];
+    if (!N && !M) return ops;
+    if (!N) { for (let i = 0; i < M; i++) ops.push(2); return ops; }
+    if (!M) { for (let i = 0; i < N; i++) ops.push(1); return ops; }
+    const MAX = N + M, off = MAX + 1;
+    const V = new Int32Array(2 * MAX + 3);
+    const trace = [];
+    let D = -1;
+    outer:
+    for (let d = 0; d <= MAX; d++) {
+      if (d > maxD) return null;
+      trace.push(V.slice(off - d - 1, off + d + 2)); // index = k + d + 1
+      for (let k = -d; k <= d; k += 2) {
+        let x = (k === -d || (k !== d && V[off + k - 1] < V[off + k + 1])) ? V[off + k + 1] : V[off + k - 1] + 1;
+        let y = x - k;
+        while (x < N && y < M && A[x] === B[y]) { x++; y++; }
+        V[off + k] = x;
+        if (x >= N && y >= M) { D = d; break outer; }
+      }
+    }
+    let x = N, y = M;
+    for (let d = D; d >= 0; d--) {
+      const v = trace[d], k = x - y, b = d + 1;
+      const pk = (k === -d || (k !== d && v[k - 1 + b] < v[k + 1 + b])) ? k + 1 : k - 1;
+      const px = v[pk + b], py = px - pk;
+      while (x > px && y > py) { ops.push(0); x--; y--; }
+      if (d > 0) { if (x === px) { ops.push(2); y--; } else { ops.push(1); x--; } }
+      x = px; y = py;
+    }
+    return ops.reverse();
+  }
+
+  // Lines unique in both ranges, then longest increasing subsequence = stable anchors.
+  function uniqueLIS(A, B, a0, a1, b0, b1) {
+    const ca = new Map(), cb = new Map();
+    for (let i = a0; i < a1; i++) ca.set(A[i], ca.has(A[i]) ? -1 : i);
+    for (let i = b0; i < b1; i++) cb.set(B[i], cb.has(B[i]) ? -1 : i);
+    const pairs = [];
+    for (let i = a0; i < a1; i++) {
+      if (ca.get(A[i]) !== i) continue;
+      const j = cb.get(A[i]);
+      if (j !== undefined && j >= 0) pairs.push([i, j]);
+    }
+    if (!pairs.length) return pairs;
+    const tails = [], tailIdx = [], prev = new Int32Array(pairs.length);
+    for (let i = 0; i < pairs.length; i++) {
+      const b = pairs[i][1];
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (tails[m] < b) lo = m + 1; else hi = m; }
+      tails[lo] = b; tailIdx[lo] = i; prev[i] = lo > 0 ? tailIdx[lo - 1] : -1;
+    }
+    const res = [];
+    for (let k = tailIdx[tails.length - 1]; k >= 0; k = prev[k]) res.push(pairs[k]);
+    return res.reverse();
+  }
+
+  function rec(A, B, a0, a1, b0, b1, ops, depth) {
+    while (a0 < a1 && b0 < b1 && A[a0] === B[b0]) { ops.push(0); a0++; b0++; }
+    let sa = a1, sb = b1;
+    while (sa > a0 && sb > b0 && A[sa - 1] === B[sb - 1]) { sa--; sb--; }
+    const suf = a1 - sa; a1 = sa; b1 = sb;
+    if (a0 < a1 || b0 < b1) {
+      let done = false;
+      if ((a1 - a0) + (b1 - b0) > 300 && depth < 48) {
+        const anchors = uniqueLIS(A, B, a0, a1, b0, b1);
+        if (anchors.length) {
+          let pa = a0, pb = b0;
+          for (const [ia, ib] of anchors) { rec(A, B, pa, ia, pb, ib, ops, depth + 1); ops.push(0); pa = ia + 1; pb = ib + 1; }
+          rec(A, B, pa, a1, pb, b1, ops, depth + 1);
+          done = true;
+        }
+      }
+      if (!done) {
+        const m = myers(A.slice(a0, a1), B.slice(b0, b1), 2500);
+        if (m) for (let i = 0; i < m.length; i++) ops.push(m[i]);
+        else { for (let i = a0; i < a1; i++) ops.push(1); for (let i = b0; i < b1; i++) ops.push(2); }
+      }
+    }
+    for (let i = 0; i < suf; i++) ops.push(0);
+  }
+
+  function diff(A, B) { const ops = []; rec(A, B, 0, A.length, 0, B.length, ops, 0); return ops; }
+
+  // Map strings to integer ids so comparisons are cheap.
+  function keyize(LA, LB, norm) {
+    const map = new Map(); let n = 0;
+    const f = L => {
+      const out = new Int32Array(L.length);
+      for (let i = 0; i < L.length; i++) {
+        const s = norm(L[i]); let id = map.get(s);
+        if (id === undefined) { id = n++; map.set(s, id); }
+        out[i] = id;
+      }
+      return out;
+    };
+    return [f(LA), f(LB)];
+  }
+
+  function chunks(ops) {
+    const out = []; let a = 0, b = 0, i = 0;
+    while (i < ops.length) {
+      const a0 = a, b0 = b;
+      if (ops[i] === 0) { while (i < ops.length && ops[i] === 0) { a++; b++; i++; } out.push({ eq: true, a0, a1: a, b0, b1: b }); }
+      else { while (i < ops.length && ops[i] !== 0) { if (ops[i] === 1) a++; else b++; i++; } out.push({ eq: false, a0, a1: a, b0, b1: b }); }
+    }
+    return out;
+  }
+  return { myers, diff, keyize, chunks };
+})();
+
+/* Word-level highlight of changes inside a modified line pair */
+const tok = s => s.match(/\w+|\s+|[^\w\s]/g) || [];
+function inlineDiff(a, b) {
+  const ta = tok(a), tb = tok(b);
+  const ops = (ta.length + tb.length < 3000) ? Diff.myers(ta, tb, 300) : null;
+  if (!ops) return [`<mark>${esc(a)}</mark>`, `<mark>${esc(b)}</mark>`];
+  let i = 0, j = 0, la = '', lb = '';
+  for (const o of ops) {
+    if (o === 0) { la += esc(ta[i++]); lb += esc(tb[j++]); }
+    else if (o === 1) la += `<mark>${esc(ta[i++])}</mark>`;
+    else lb += `<mark>${esc(tb[j++])}</mark>`;
+  }
+  return [la.replace(/<\/mark><mark>/g, ''), lb.replace(/<\/mark><mark>/g, '')];
+}
+
+/* =====================================================================
+   Text decoding / encoding (keeps BOM, encoding and line endings)
+   ===================================================================== */
+function hexLines(buf) {
+  const max = Math.min(buf.length, 1 << 20), out = [];
+  for (let o = 0; o < max; o += 16) {
+    let hex = '', asc = '';
+    for (let j = 0; j < 16; j++) {
+      if (o + j < max) {
+        const b = buf[o + j];
+        hex += b.toString(16).padStart(2, '0') + (j === 7 ? '  ' : ' ');
+        asc += b >= 32 && b < 127 ? String.fromCharCode(b) : '.';
+      } else hex += j === 7 ? '    ' : '   ';
+    }
+    out.push(o.toString(16).padStart(8, '0') + '  ' + hex + ' ' + asc);
+  }
+  if (buf.length > max) out.push(`… truncated: ${fmtSize(buf.length)} total, showing first 1 MB`);
+  return out;
+}
+function decodeBuffer(buf) {
+  let enc = 'utf-8', bom = false, start = 0;
+  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) { bom = true; start = 3; }
+  else if (buf[0] === 0xFF && buf[1] === 0xFE) { enc = 'utf-16le'; bom = true; start = 2; }
+  else if (buf[0] === 0xFE && buf[1] === 0xFF) { enc = 'utf-16be'; bom = true; start = 2; }
+  const body = buf.subarray(start);
+  if (enc === 'utf-8' && body.subarray(0, 8000).includes(0))
+    return { binary: true, lines: hexLines(buf), eol: '\n', bom: false, enc: 'binary', finalEol: false };
+  let text;
+  if (enc === 'utf-8') {
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(body); }
+    catch { enc = 'windows-1252'; text = new TextDecoder('windows-1252').decode(body); }
+  } else text = new TextDecoder(enc).decode(body);
+  const crlf = (text.match(/\r\n/g) || []).length, lf = (text.match(/\n/g) || []).length - crlf;
+  const eol = crlf > 0 && crlf >= lf ? '\r\n' : lf > 0 ? '\n' : /\r/.test(text) ? '\r' : '\r\n';
+  if (text === '') return { binary: false, lines: [], eol, bom, enc, finalEol: false };
+  const lines = text.split(/\r\n|\r|\n/);
+  let finalEol = false;
+  if (lines.length > 1 && lines[lines.length - 1] === '') { lines.pop(); finalEol = true; }
+  return { binary: false, lines, eol, bom, enc, finalEol };
+}
+let cp1252;
+function encodeText(text, enc, bom) {
+  if (enc === 'utf-16le' || enc === 'utf-16be') {
+    const le = enc === 'utf-16le', n = text.length + (bom ? 1 : 0), out = new Uint8Array(n * 2);
+    let p = 0;
+    const put = c => { if (le) { out[p++] = c & 255; out[p++] = c >> 8; } else { out[p++] = c >> 8; out[p++] = c & 255; } };
+    if (bom) put(0xFEFF);
+    for (let i = 0; i < text.length; i++) put(text.charCodeAt(i));
+    return out;
+  }
+  if (enc === 'windows-1252') {
+    if (!cp1252) {
+      cp1252 = new Map();
+      const d = new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i));
+      for (let i = 0; i < 256; i++) cp1252.set(d[i], i);
+    }
+    const out = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) { const v = cp1252.get(text[i]); out[i] = v === undefined ? 63 : v; }
+    return out;
+  }
+  const u = new TextEncoder().encode(text);
+  if (!bom) return u;
+  const o = new Uint8Array(u.length + 3); o.set([0xEF, 0xBB, 0xBF]); o.set(u, 3); return o;
+}
+
+/* =====================================================================
+   TEXT COMPARE
+   ===================================================================== */
+const blankSide = () => ({ name: '', lines: [], eol: '\r\n', bom: false, enc: 'utf-8', finalEol: true,
+  handle: null, dirty: false, binary: false, loaded: false });
+const T = {
+  L: blankSide(), R: blankSide(),
+  opts: Object.assign({ only: false, ws: false, case: false }, store.get('topts', {})),
+  rows: [], hunks: [], cur: -1, undo: [], srcNode: null
+};
+
+async function readSource(src) {
+  let handle = null, file = src;
+  if (src.getFile) { handle = src; file = await src.getFile(); }
+  const buf = new Uint8Array(await file.arrayBuffer());
+  return Object.assign(blankSide(), decodeBuffer(buf),
+    { name: file.name, handle, loaded: true, size: file.size, mtime: file.lastModified });
+}
+async function loadSide(side, src) {
+  if (!src) { T[side] = blankSide(); T[side].name = '(not present)'; return; }
+  T[side] = await readSource(src);
+}
+/* Ask the user for one file: a writable handle in Edge/Chrome, a plain File elsewhere. null = cancelled. */
+async function pickFile(id) {
+  if (window.showOpenFilePicker) {
+    try { const [h] = await showOpenFilePicker({ id }); return h; }
+    catch (e) { if (e.name === 'AbortError') return null; throw e; }
+  }
+  return new Promise(res => {
+    const i = $('#t-in');
+    i.onchange = () => { res(i.files[0] || null); i.value = ''; };
+    i.oncancel = () => res(null);
+    i.click();
+  });
+}
+function confirmDiscard(sides) {
+  const d = sides.filter(s => T[s].dirty);
+  return !d.length || confirm(`Discard unsaved changes on the ${d.map(s => s === 'L' ? 'left' : 'right').join(' and ')} side?`);
+}
+
+function recompute(keepScroll) {
+  const ws = T.opts.ws, ic = T.opts.case;
+  const norm = s => { if (ws) s = s.replace(/\s+/g, ''); if (ic) s = s.toLowerCase(); return s; };
+  const [ka, kb] = Diff.keyize(T.L.lines, T.R.lines, norm);
+  const ch = Diff.chunks(Diff.diff(ka, kb));
+  const rows = [], hunks = [];
+  for (const c of ch) {
+    if (c.eq) { for (let i = 0; i < c.a1 - c.a0; i++) rows.push({ l: c.a0 + i, r: c.b0 + i, t: 0, h: -1 }); continue; }
+    const h = hunks.length, pairs = alignChunk(c);
+    hunks.push({ a0: c.a0, a1: c.a1, b0: c.b0, b1: c.b1, row: rows.length, n: pairs.length });
+    for (const [l, r] of pairs) rows.push({ l, r, t: l >= 0 && r >= 0 ? 1 : l >= 0 ? 2 : 3, h });
+  }
+  T.rows = rows; T.hunks = hunks;
+  if (T.cur >= hunks.length) T.cur = hunks.length - 1;
+  renderText(keepScroll);
+}
+
+/* Similarity of two lines (0..1) from shared prefix + suffix — cheap and good enough for pairing */
+function lineSim(a, b) {
+  a = a.trim(); b = b.trim();
+  if (!a && !b) return 1;
+  const n = Math.min(a.length, b.length);
+  let p = 0; while (p < n && a[p] === b[p]) p++;
+  let s = 0; while (s < n - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  return 2 * (p + s) / (a.length + b.length);
+}
+/* Decide which left/right lines of a changed block sit side by side.
+   Similar lines are paired (DP alignment); the leftovers between them are paired by position. */
+function alignChunk(c) {
+  const na = c.a1 - c.a0, nb = c.b1 - c.b0, out = [];
+  const byIndex = (a0, a1, b0, b1) => {
+    for (let i = 0, n = Math.max(a1 - a0, b1 - b0); i < n; i++)
+      out.push([a0 + i < a1 ? a0 + i : -1, b0 + i < b1 ? b0 + i : -1]);
+  };
+  if (na === nb || !na || !nb || na * nb > 40000) { byIndex(c.a0, c.a1, c.b0, c.b1); return out; }
+  const L = T.L.lines, R = T.R.lines, W = nb + 1;
+  const S = new Float64Array((na + 1) * W);
+  for (let i = 1; i <= na; i++) for (let j = 1; j <= nb; j++) {
+    let best = Math.max(S[(i - 1) * W + j], S[i * W + j - 1]);
+    const sim = lineSim(L[c.a0 + i - 1], R[c.b0 + j - 1]);
+    if (sim >= 0.5) best = Math.max(best, S[(i - 1) * W + j - 1] + sim);
+    S[i * W + j] = best;
+  }
+  const anchors = [];
+  for (let i = na, j = nb; i > 0 && j > 0;) {
+    if (S[i * W + j] === S[(i - 1) * W + j]) i--;
+    else if (S[i * W + j] === S[i * W + j - 1]) j--;
+    else { anchors.push([c.a0 + i - 1, c.b0 + j - 1]); i--; j--; }
+  }
+  anchors.reverse();
+  let pa = c.a0, pb = c.b0;
+  for (const [ia, ib] of anchors) { byIndex(pa, ia, pb, ib); out.push([ia, ib]); pa = ia + 1; pb = ib + 1; }
+  byIndex(pa, c.a1, pb, c.b1);
+  return out;
+}
+
+function trow(i, canCopy) {
+  const r = T.rows[i], L = T.L.lines, R = T.R.lines;
+  let lh = '', rh = '';
+  if (r.t === 1) [lh, rh] = inlineDiff(L[r.l], R[r.r]);
+  else { if (r.l >= 0) lh = esc(L[r.l]); if (r.r >= 0) rh = esc(R[r.r]); }
+  const lc = r.l < 0 ? 'c fill' : r.t ? 'c cd' : 'c';
+  const rc = r.r < 0 ? 'c fill' : r.t ? 'c ci' : 'c';
+  let g = '';
+  if (r.h >= 0 && canCopy && T.hunks[r.h].row === i)
+    g = `<button class="cp" data-cp="R" data-h="${r.h}" title="Copy block to right">»</button>` +
+        `<button class="cp" data-cp="L" data-h="${r.h}" title="Copy block to left">«</button>`;
+  return `<div class="row${r.h >= 0 && r.h === T.cur ? ' cur' : ''}" data-i="${i}"${r.h >= 0 ? ` data-h="${r.h}"` : ''}>` +
+    `<span class="ln">${r.l >= 0 ? r.l + 1 : ''}</span><span class="${lc}">${lh}</span><span class="g">${g}</span>` +
+    `<span class="ln">${r.r >= 0 ? r.r + 1 : ''}</span><span class="${rc}">${rh}</span></div>`;
+}
+
+function renderText(keepScroll) {
+  const body = $('#t-body'), top = keepScroll ? body.scrollTop : 0;
+  if (!T.L.loaded && !T.R.loaded) {
+    body.innerHTML = `<div class="empty-state"><h2>Text Compare</h2>
+      <div>Open two files, drop them here (left half / right half, or both at once), or paste text.</div>
+      <div class="btns"><button data-act="openL">📄 Open left…</button><button data-act="openR">📄 Open right…</button>
+      <button data-act="editL">✎ Paste left</button><button data-act="editR">✎ Paste right</button></div></div>`;
+    $('#t-ovw').innerHTML = '';
+    updateTextBars();
+    return;
+  }
+  const rows = T.rows, canCopy = !T.L.binary && !T.R.binary;
+  let show = null;
+  if (T.opts.only) {
+    show = new Uint8Array(rows.length);
+    for (const h of T.hunks) for (let i = Math.max(0, h.row - 3), e = Math.min(rows.length, h.row + h.n + 3); i < e; i++) show[i] = 1;
+  }
+  const out = []; let blk = [], skip = 0;
+  const skipRow = n => `<div class="sk">⋯ ${n.toLocaleString()} identical line${n > 1 ? 's' : ''} ⋯</div>`;
+  const flush = () => { if (blk.length) { out.push(`<div class="blk" style="contain-intrinsic-size:auto ${blk.length * 19}px">${blk.join('')}</div>`); blk = []; } };
+  for (let i = 0; i < rows.length; i++) {
+    if (show && !show[i]) { skip++; continue; }
+    if (skip) { blk.push(skipRow(skip)); skip = 0; }
+    blk.push(trow(i, canCopy));
+    if (blk.length >= 100) flush();
+  }
+  if (skip) blk.push(skipRow(skip));
+  flush();
+  if (!rows.length) out.push('<div class="sk">Both sides are empty</div>');
+  else if (!T.hunks.length) out.unshift('<div class="sk">✓ No differences' + (T.opts.ws || T.opts.case ? ' (with current ignore options)' : '') + '</div>');
+  body.innerHTML = out.join('');
+  body.scrollTop = top;
+  renderOverview();
+  updateTextBars();
+}
+
+function renderOverview() {
+  const n = T.rows.length || 1;
+  let h = '';
+  for (const k of T.hunks) {
+    const cls = k.a0 === k.a1 ? 'oi' : k.b0 === k.b1 ? 'od' : 'om';
+    h += `<i class="${cls}" style="top:${k.row / n * 100}%;height:${k.n / n * 100}%"></i>`;
+  }
+  $('#t-ovw').innerHTML = h + '<div class="vp" id="t-vp"></div>';
+  updateVp();
+}
+function updateVp() {
+  const b = $('#t-body'), vp = $('#t-vp');
+  if (!vp || !b.scrollHeight) return;
+  vp.style.top = b.scrollTop / b.scrollHeight * 100 + '%';
+  vp.style.height = Math.min(100, b.clientHeight / b.scrollHeight * 100) + '%';
+}
+
+function sideMeta(S) {
+  if (!S.loaded) return '';
+  if (S.binary) return `binary · ${fmtSize(S.size)}`;
+  return `${S.lines.length.toLocaleString()} lines · ${S.enc.toUpperCase()}${S.bom ? ' BOM' : ''} · ${S.eol === '\r\n' ? 'CRLF' : S.eol === '\n' ? 'LF' : 'CR'}`;
+}
+function updateTextBars() {
+  for (const s of ['L', 'R']) {
+    const S = T[s], el = $('#t-path' + s);
+    el.innerHTML = S.loaded || S.name
+      ? `${S.dirty ? '<span class="dirty">● </span>' : ''}<b>${esc(S.name || 'Untitled')}</b> <span>${esc(sideMeta(S))}</span>`
+      : `Click or drop a file for the ${s === 'L' ? 'left' : 'right'} side`;
+    $('#t-save' + s).disabled = !S.dirty;
+    $('#t-edit' + s).disabled = S.binary;
+  }
+  const n = T.hunks.length;
+  $('#t-prev').disabled = $('#t-next').disabled = !n;
+  $('#t-undo').disabled = !T.undo.length;
+  let st;
+  if (!T.L.loaded && !T.R.loaded) st = 'Ready';
+  else if (!n) st = '<b>No differences</b>';
+  else st = `<b class="r">${n.toLocaleString()} difference${n > 1 ? 's' : ''}</b>${T.cur >= 0 ? ` · at ${T.cur + 1} of ${n}` : ''}`;
+  if (T.L.binary || T.R.binary) st += ' · hex view (read-only)';
+  if (T.L.enc !== T.R.enc && T.L.loaded && T.R.loaded) st += ` · encodings differ (${T.L.enc} vs ${T.R.enc})`;
+  if (T.L.eol !== T.R.eol && T.L.loaded && T.R.loaded && !T.L.binary) st += ' · line endings differ';
+  $('#t-status').innerHTML = st;
+}
+
+function gotoHunk(h, scroll = true) {
+  if (!T.hunks.length) return;
+  h = Math.max(0, Math.min(T.hunks.length - 1, h));
+  const body = $('#t-body');
+  body.querySelectorAll('.row.cur').forEach(e => e.classList.remove('cur'));
+  T.cur = h;
+  const els = body.querySelectorAll(`.row[data-h="${h}"]`);
+  els.forEach(e => e.classList.add('cur'));
+  if (scroll && els[0]) els[0].scrollIntoView({ block: 'center' });
+  updateTextBars();
+}
+const nextHunk = () => gotoHunk(T.cur < 0 ? 0 : T.cur + 1);
+const prevHunk = () => gotoHunk(T.cur < 0 ? T.hunks.length - 1 : T.cur - 1);
+
+function pushUndo(side) { T.undo.push({ side, lines: T[side].lines.slice(), dirty: T[side].dirty, finalEol: T[side].finalEol }); if (T.undo.length > 200) T.undo.shift(); }
+function undo() {
+  const u = T.undo.pop(); if (!u) return;
+  Object.assign(T[u.side], { lines: u.lines, dirty: u.dirty, finalEol: u.finalEol });
+  recompute(true);
+}
+function copyHunk(h, to) {
+  const k = T.hunks[h]; if (!k || T.L.binary || T.R.binary) return;
+  const from = to === 'R' ? 'L' : 'R';
+  const [s0, s1, d0, d1] = to === 'R' ? [k.a0, k.a1, k.b0, k.b1] : [k.b0, k.b1, k.a0, k.a1];
+  pushUndo(to);
+  const D = T[to];
+  D.lines = D.lines.slice(0, d0).concat(T[from].lines.slice(s0, s1), D.lines.slice(d1));
+  D.dirty = true; D.loaded = true;
+  if (!D.name || D.name === '(not present)') D.name = T[from].name || 'Untitled';
+  T.cur = h;
+  recompute(true);
+  if (T.hunks.length) gotoHunk(Math.min(h, T.hunks.length - 1), false);
+}
+
+async function openFileFor(side) {
+  if (!confirmDiscard([side])) return;
+  try {
+    const src = await pickFile('ct-file-' + side);
+    if (!src) return;
+    await loadSide(side, src);
+  } catch (e) { toast(e.message, 'err'); return; }
+  T.srcNode = null; T.undo = []; T.cur = -1;
+  recompute();
+}
+
+async function saveSide(side) {
+  const S = T[side];
+  if (S.binary || !S.dirty) return;
+  const text = S.lines.join(S.eol) + (S.finalEol && S.lines.length ? S.eol : '');
+  const bytes = encodeText(text, S.enc, S.bom);
+  try {
+    if (S.handle && S.handle.createWritable && await ensurePerm(S.handle, 'readwrite')) {
+      const w = await S.handle.createWritable(); await w.write(bytes); await w.close();
+    } else if (window.showSaveFilePicker) {
+      const h = await showSaveFilePicker({ suggestedName: S.name && S.name !== '(not present)' ? S.name : 'untitled.txt' });
+      const w = await h.createWritable(); await w.write(bytes); await w.close();
+      S.handle = h; S.name = h.name;
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes]));
+      a.download = S.name || 'untitled.txt'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+  } catch (e) { if (e.name !== 'AbortError') toast('Save failed: ' + e.message, 'err'); return; }
+  S.dirty = false;
+  toast(`Saved ${S.name}`);
+  updateTextBars();
+  // keep the folder view in sync if this file came from it
+  const n = T.srcNode;
+  if (n && F.root && S.handle) for (const fs of ['L', 'R']) {
+    const e = n[fs];
+    if (e && e.handle && await e.handle.isSameEntry(S.handle)) {
+      const f = await e.handle.getFile();
+      Object.assign(e, { size: f.size, mtime: f.lastModified, file: f });
+      if (n.L && n.R) n.st = await compareFiles(n).catch(() => 'err');
+      aggregate(F.root); renderFolder();
+    }
+  }
+}
+async function saveAll() { for (const s of ['L', 'R']) if (T[s].dirty) await saveSide(s); }
+
+/* ----- editor dialog (shared by text compare and merge) ----- */
+let edApply = null;
+function openTextEditor(title, text, line, onApply) {
+  edApply = onApply;
+  const ta = $('#ed-ta');
+  ta.value = text;
+  $('#ed-title').textContent = title;
+  $('#ed').showModal();
+  let off = 0;
+  if (line > 0) { const ls = text.split('\n'); for (let i = 0; i < line && i < ls.length; i++) off += ls[i].length + 1; }
+  ta.setSelectionRange(off, off);
+  ta.focus();
+  ta.scrollTop = Math.max(0, (line || 0) * 19 - ta.clientHeight / 2);
+}
+function applyEditor() {
+  const v = $('#ed-ta').value, f = edApply;
+  edApply = null;
+  $('#ed').close();
+  if (f) f(v);
+}
+function splitEdited(v) {
+  const lines = v === '' ? [] : v.split(/\r\n|\r|\n/);
+  let finalEol = false;
+  if (lines.length && lines[lines.length - 1] === '') { lines.pop(); finalEol = true; }
+  return { lines, finalEol };
+}
+function openEditor(side, line) {
+  const S = T[side]; if (S.binary) return;
+  openTextEditor(`Edit ${side === 'L' ? 'left' : 'right'}: ${S.name || 'Untitled'}`,
+    S.lines.join('\n') + (S.finalEol && S.lines.length ? '\n' : ''), line, v => {
+      const { lines, finalEol } = splitEdited(v);
+      if (S.loaded && lines.length === S.lines.length && lines.every((l, i) => l === S.lines[i]) && finalEol === S.finalEol) return;
+      pushUndo(side);
+      Object.assign(S, { lines, finalEol, dirty: true, loaded: true });
+      if (!S.name || S.name === '(not present)') S.name = `Untitled (${side === 'L' ? 'left' : 'right'})`;
+      recompute(true);
+    });
+}
+
+/* =====================================================================
+   FOLDER COMPARE
+   ===================================================================== */
+const F = { L: null, R: null, root: null, rows: [], sel: null, filter: 'all', mode: store.get('fmode', 'content'), token: 0 };
+const RH = 24;
+const ST_ICON = { same: '=', diff: '≠', L: '◀', R: '▶', pend: '…', err: '!' };
+const ST_TITLE = { same: 'Identical', diff: 'Different', L: 'Left only', R: 'Right only', pend: 'Comparing…', err: 'Error' };
+
+async function listSide(src, excl, progress) {
+  const map = new Map();
+  if (!src) return map;
+  if (src.handle) {
+    const walk = async (dir, prefix) => {
+      const tasks = [];
+      for await (const [name, h] of dir.entries()) {
+        if (excl(name)) continue;
+        const path = prefix ? prefix + '/' + name : name;
+        if (h.kind === 'directory') {
+          map.set('d:' + path, { kind: 'dir', name, path, handle: h });
+          tasks.push(walk(h, path));
+        } else {
+          tasks.push(h.getFile().then(f => {
+            map.set('f:' + path, { kind: 'file', name, path, handle: h, size: f.size, mtime: f.lastModified, file: f });
+            progress();
+          }).catch(() => map.set('f:' + path, { kind: 'file', name, path, handle: h, size: null, mtime: 0, err: true })));
+        }
+      }
+      await Promise.all(tasks);
+    };
+    await walk(src.handle, '');
+  } else {
+    for (const f of src.files) {
+      const parts = f.webkitRelativePath.split('/').slice(1);
+      if (parts.some(excl)) continue;
+      for (let i = 1; i < parts.length; i++) {
+        const p = parts.slice(0, i).join('/');
+        if (!map.has('d:' + p)) map.set('d:' + p, { kind: 'dir', name: parts[i - 1], path: p });
+      }
+      const p = parts.join('/');
+      map.set('f:' + p, { kind: 'file', name: parts[parts.length - 1], path: p, size: f.size, mtime: f.lastModified, file: f });
+    }
+  }
+  return map;
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+function buildTree(mL, mR) {
+  const root = { kind: 'dir', path: '', name: '', children: [], expanded: true, depth: -1, st: 'same' };
+  const nodes = new Map();
+  const get = key => {
+    let n = nodes.get(key);
+    if (!n) {
+      const path = key.slice(2);
+      n = { key, kind: key[0] === 'd' ? 'dir' : 'file', path, name: path.slice(path.lastIndexOf('/') + 1),
+            L: null, R: null, children: [], expanded: false, st: 'pend' };
+      nodes.set(key, n);
+    }
+    return n;
+  };
+  for (const [k, e] of mL) get(k).L = e;
+  for (const [k, e] of mR) get(k).R = e;
+  for (const n of nodes.values()) {
+    const i = n.path.lastIndexOf('/');
+    const parent = i < 0 ? root : (nodes.get('d:' + n.path.slice(0, i)) || root);
+    parent.children.push(n); n.parent = parent;
+  }
+  const fix = (n, d) => {
+    n.depth = d;
+    n.children.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'dir' ? -1 : 1) || collator.compare(a.name, b.name));
+    for (const c of n.children) fix(c, d + 1);
+  };
+  fix(root, -1);
+  return root;
+}
+
+function entryFile(e) { return e.handle ? e.handle.getFile() : Promise.resolve(e.file); }
+function bufEq(x, y) {
+  if (x.byteLength !== y.byteLength) return false;
+  const n = x.byteLength, n4 = n >> 2;
+  const a = new Uint32Array(x, 0, n4), b = new Uint32Array(y, 0, n4);
+  for (let i = 0; i < n4; i++) if (a[i] !== b[i]) return false;
+  const c = new Uint8Array(x), d = new Uint8Array(y);
+  for (let i = n4 * 4; i < n; i++) if (c[i] !== d[i]) return false;
+  return true;
+}
+async function compareFiles(n) {
+  const a = n.L, b = n.R;
+  if (a.err || b.err) return 'err';
+  if (a.size !== b.size) return 'diff';
+  if (F.mode === 'quick') return Math.abs(a.mtime - b.mtime) <= 2000 ? 'same' : 'diff';
+  if (a.size === 0) return 'same';
+  const fa = a.file || await entryFile(a), fb = b.file || await entryFile(b);
+  const CH = 8 << 20;
+  for (let o = 0; o < a.size; o += CH) {
+    const [x, y] = await Promise.all([fa.slice(o, o + CH).arrayBuffer(), fb.slice(o, o + CH).arrayBuffer()]);
+    if (!bufEq(x, y)) return 'diff';
+  }
+  return 'same';
+}
+function aggregate(n) {
+  if (n.kind === 'file') return n.st;
+  let diff = false, pend = false;
+  for (const c of n.children) {
+    const s = aggregate(c);
+    if (s === 'diff' || s === 'L' || s === 'R' || s === 'err') diff = true; else if (s === 'pend') pend = true;
+  }
+  if (n.depth >= 0 && n.L && !n.R) n.st = 'L';
+  else if (n.depth >= 0 && n.R && !n.L) n.st = 'R';
+  else n.st = diff ? 'diff' : pend ? 'pend' : 'same';
+  return n.st;
+}
+function forEachNode(n, fn) { for (const c of n.children) { fn(c); forEachNode(c, fn); } }
+
+async function scan() {
+  const token = ++F.token, t0 = performance.now();
+  if (!F.L && !F.R) { F.root = null; renderFolder(); return; }
+  // remember UI state across rescans
+  const exp = new Set(), selKey = F.sel && F.sel.key;
+  if (F.root) forEachNode(F.root, n => { if (n.expanded) exp.add(n.key); });
+  const ex = makeExcl($('#f-excl').value);
+  let found = 0, lastP = 0;
+  const progress = () => {
+    found++;
+    const now = performance.now();
+    if (now - lastP > 200) { lastP = now; $('#f-status').textContent = `Scanning… ${found.toLocaleString()} files`; }
+  };
+  $('#f-status').textContent = 'Scanning…';
+  let mL, mR;
+  try { [mL, mR] = await Promise.all([listSide(F.L, ex, progress), listSide(F.R, ex, progress)]); }
+  catch (e) { toast('Scan failed: ' + e.message, 'err'); return; }
+  if (token !== F.token) return;
+  F.root = buildTree(mL, mR);
+  F.sel = null;
+  const files = [];
+  forEachNode(F.root, n => {
+    if (exp.has(n.key)) n.expanded = true;
+    if (n.key === selKey) F.sel = n;
+    if (n.kind === 'file') { if (n.L && n.R) { n.st = 'pend'; files.push(n); } else n.st = n.L ? 'L' : 'R'; }
+  });
+  aggregate(F.root); renderFolder();
+  let idx = 0, done = 0, last = 0;
+  const worker = async () => {
+    while (idx < files.length) {
+      if (token !== F.token) return;
+      const n = files[idx++];
+      try { n.st = await compareFiles(n); } catch (e) { n.st = 'err'; n.errMsg = e.message; }
+      done++;
+      const now = performance.now();
+      if (now - last > 200) { last = now; aggregate(F.root); renderFolder(`Comparing ${done.toLocaleString()} / ${files.length.toLocaleString()}…`); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (token !== F.token) return;
+  aggregate(F.root);
+  F.elapsed = performance.now() - t0;
+  renderFolder();
+}
+
+/* ----- folder rendering (virtualized) ----- */
+function matches(n) {
+  const s = n.st;
+  switch (F.filter) {
+    case 'diff': return s === 'diff' || s === 'L' || s === 'R' || s === 'err' || s === 'pend';
+    case 'same': return s === 'same';
+    case 'orph': return s === 'L' || s === 'R';
+    default: return true;
+  }
+}
+function flatten() {
+  const rows = [], memo = new Map();
+  const visible = n => {
+    if (F.filter === 'all') return true;
+    if (n.kind === 'file') return matches(n);
+    if (memo.has(n)) return memo.get(n);
+    const v = (F.filter !== 'same' && (n.st === 'L' || n.st === 'R')) || n.children.some(visible);
+    memo.set(n, v); return v;
+  };
+  const walk = n => { for (const c of n.children) { if (!visible(c)) continue; rows.push(c); if (c.kind === 'dir' && c.expanded) walk(c); } };
+  if (F.root) walk(F.root);
+  F.rows = rows;
+}
+function frow(n, i) {
+  const isDir = n.kind === 'dir';
+  const tw = isDir ? `<span class="tw" data-tw>${n.expanded ? '▾' : '▸'}</span>` : '<span class="tw"></span>';
+  const ic = isDir ? (n.expanded ? '📂' : '📁') : '📄';
+  const cell = (e, o) => {
+    if (!e) return '<div class="fc none"></div>';
+    const newer = !isDir && o && n.st === 'diff' && e.mtime > o.mtime + 2000;
+    return `<div class="fc"><span class="nm" style="padding-left:${n.depth * 16}px" title="${esc(n.path)}">${tw}<span class="ic">${ic}</span>${esc(n.name)}</span>` +
+      `<span class="sz">${isDir ? '' : fmtSize(e.size)}</span><span class="dt${newer ? ' newer' : ''}">${isDir ? '' : fmtDate(e.mtime)}</span></div>`;
+  };
+  return `<div class="fr st-${n.st}${F.sel === n ? ' sel' : ''}" data-i="${i}" style="top:${i * RH}px">` +
+    `${cell(n.L, n.R)}<div class="fmid" title="${ST_TITLE[n.st]}${n.errMsg ? ': ' + esc(n.errMsg) : ''}">${ST_ICON[n.st]}</div>${cell(n.R, n.L)}</div>`;
+}
+function paintFolder() {
+  const b = $('#f-body'), sp = $('#f-spacer');
+  if (!F.root) {
+    sp.style.height = '';
+    sp.innerHTML = `<div class="empty-state"><h2>Folder Compare</h2>
+      <div>Pick a folder for each side, or drag &amp; drop a folder onto the left or right half of this window.</div>
+      <div class="btns"><button data-act="pickL">📁 Left folder…</button><button data-act="pickR">📁 Right folder…</button></div>
+      ${hasFS ? '' : '<div style="color:var(--amb)">This browser lacks the File System Access API — compare is read-only. Use Microsoft Edge or Google Chrome for copy &amp; save.</div>'}</div>`;
+    return;
+  }
+  const top = b.scrollTop, h = b.clientHeight;
+  const i0 = Math.max(0, Math.floor(top / RH) - 10), i1 = Math.min(F.rows.length, Math.ceil((top + h) / RH) + 10);
+  let html = '';
+  for (let i = i0; i < i1; i++) html += frow(F.rows[i], i);
+  if (!F.rows.length) html = `<div class="empty-state">${F.filter === 'all' ? 'Both folders are empty' : 'Nothing matches this filter'}</div>`;
+  sp.style.height = F.rows.length * RH + 'px';
+  sp.innerHTML = html;
+}
+function renderFolder(msg) {
+  flatten();
+  paintFolder();
+  const b = $('#f-body');
+  document.documentElement.style.setProperty('--sbw', (b.offsetWidth - b.clientWidth) + 'px');
+  updateFolderBars(msg);
+}
+function updateFolderBars(msg) {
+  for (const s of ['L', 'R']) {
+    const src = F[s];
+    $('#f-path' + s).innerHTML = src
+      ? `📁 <b>${esc(src.name)}</b>${src.handle ? '' : ' <span>(read-only)</span>'}`
+      : `Click or drop a folder for the ${s === 'L' ? 'left' : 'right'} side`;
+  }
+  const n = F.sel;
+  $('#f-open').disabled = !(n && n.kind === 'file');
+  $('#f-copyR').disabled = !(n && n.L && hasFS && F.R && F.R.handle);
+  $('#f-copyL').disabled = !(n && n.R && hasFS && F.L && F.L.handle);
+  if (!F.root) { $('#f-status').textContent = 'Ready'; return; }
+  const c = { same: 0, diff: 0, L: 0, R: 0, pend: 0, err: 0 };
+  forEachNode(F.root, x => { if (x.kind === 'file') c[x.st]++; });
+  const total = c.same + c.diff + c.L + c.R + c.pend + c.err;
+  let s = msg ? `<b>${msg}</b> · ` : '';
+  s += `${total.toLocaleString()} files · <b>${c.same.toLocaleString()}</b> same · <b class="r">${c.diff.toLocaleString()}</b> different · ` +
+       `<b class="p">${c.L.toLocaleString()}</b> left only · <b class="b">${c.R.toLocaleString()}</b> right only`;
+  if (c.err) s += ` · <b class="r">${c.err}</b> errors`;
+  if (!msg && F.elapsed != null && !c.pend) s += ` · ${(F.elapsed / 1000).toFixed(2)} s`;
+  if (n) s += ` · selected: ${esc(n.path)}`;
+  $('#f-status').innerHTML = s;
+}
+function selectNode(n, ensure) {
+  F.sel = n;
+  if (ensure) {
+    const i = F.rows.indexOf(n), b = $('#f-body');
+    if (i >= 0) {
+      if (i * RH < b.scrollTop) b.scrollTop = i * RH;
+      else if ((i + 1) * RH > b.scrollTop + b.clientHeight) b.scrollTop = (i + 1) * RH - b.clientHeight;
+    }
+  }
+  paintFolder(); updateFolderBars();
+}
+function toggle(n, open) { if (n.kind !== 'dir') return; n.expanded = open === undefined ? !n.expanded : open; renderFolder(); }
+
+async function pickFolder(side) {
+  if (hasFS) {
+    try {
+      const h = await showDirectoryPicker({ id: 'ct-dir-' + side, mode: 'read' });
+      F[side] = { name: h.name, handle: h };
+    } catch (e) { if (e.name !== 'AbortError') toast(e.message, 'err'); return; }
+  } else {
+    const files = await new Promise(res => { const i = $('#f-in'); i.onchange = () => { res([...i.files]); i.value = ''; }; i.click(); });
+    if (!files.length) return;
+    F[side] = { name: files[0].webkitRelativePath.split('/')[0], files };
+  }
+  scan();
+}
+
+async function openPair(n) {
+  if (!n || n.kind !== 'file') return;
+  if (!confirmDiscard(['L', 'R'])) return;
+  try {
+    await loadSide('L', n.L ? (n.L.handle || n.L.file) : null);
+    await loadSide('R', n.R ? (n.R.handle || n.R.file) : null);
+  } catch (e) { toast('Could not open: ' + e.message, 'err'); return; }
+  T.srcNode = n; T.undo = []; T.cur = -1;
+  switchTab('text');
+  recompute();
+  if (T.hunks.length) gotoHunk(0);
+}
+
+async function copyEntry(src, destDir, ex) {
+  if (src.kind === 'file') {
+    const f = src.handle ? await src.handle.getFile() : src.file;
+    const fh = await destDir.getFileHandle(src.name, { create: true });
+    const w = await fh.createWritable(); await w.write(f); await w.close();
+    return fh;
+  }
+  const d = await destDir.getDirectoryHandle(src.name, { create: true });
+  for await (const [name, h] of src.handle.entries()) {
+    if (ex(name)) continue;
+    await copyEntry({ kind: h.kind === 'directory' ? 'dir' : 'file', name, handle: h }, d, ex);
+  }
+  return d;
+}
+async function copySel(from) {
+  const n = F.sel, to = from === 'L' ? 'R' : 'L';
+  if (!n || !n[from]) return;
+  if (!hasFS || !F[to] || !F[to].handle) { toast('Copying needs both folders opened with the folder picker in Edge or Chrome.', 'err'); return; }
+  const what = n.kind === 'dir' ? 'folder' : 'file';
+  if (!confirm(`Copy ${what} "${n.path}" to the ${to === 'L' ? 'left' : 'right'} side?` +
+      (n[to] ? `\n\nThe existing ${what} there will be overwritten${n.kind === 'dir' ? ' (files with the same name)' : ''}.` : ''))) return;
+  try {
+    if (!await ensurePerm(F[to].handle, 'readwrite')) { toast('Write permission was not granted', 'err'); return; }
+    const parts = n.path.split('/'); parts.pop();
+    let dir = F[to].handle;
+    for (const p of parts) dir = await dir.getDirectoryHandle(p, { create: true });
+    await copyEntry(n[from], dir, makeExcl($('#f-excl').value));
+    toast(`Copied ${n.name} → ${to === 'L' ? 'left' : 'right'}`);
+    if (n.kind === 'file') {
+      // update in place: no need to rescan everything
+      const fh = await dir.getFileHandle(n.name), f = await fh.getFile();
+      n[to] = { kind: 'file', name: n.name, path: n.path, handle: fh, size: f.size, mtime: f.lastModified, file: f };
+      let d = F[to].handle;
+      const chain = []; for (let p = n.parent; p && p.depth >= 0; p = p.parent) chain.unshift(p);
+      for (const p of chain) { d = await d.getDirectoryHandle(p.name); if (!p[to]) p[to] = { kind: 'dir', name: p.name, path: p.path, handle: d }; }
+      n.st = await compareFiles(n).catch(() => 'err');
+      aggregate(F.root); renderFolder();
+    } else await scan();
+  } catch (e) { toast('Copy failed: ' + e.message, 'err'); }
+}
+
+/* =====================================================================
+   3-WAY MERGE (diff3)
+   ===================================================================== */
+const M = {
+  L: blankSide(), O: blankSide(), R: blankSide(),
+  regions: [], cur: -1, manual: null, undo: [], dirty: false, noBase: false, only: store.get('monly', false),
+  out: { name: '', handle: null, enc: 'utf-8', eol: '\r\n', bom: false, finalEol: true }
+};
+const CH_NAME = { L: 'Left', R: 'Right', O: 'Base', LR: 'Left + Right', RL: 'Right + Left', C: 'Custom edit' };
+const SIDE_LABEL = { L: 'Left (mine)', O: 'Base', R: 'Right (theirs)' };
+
+/* For every base line: index of the matching line in X, or -1 */
+function matchMap(O, X) {
+  const [ko, kx] = Diff.keyize(O, X, s => s);
+  const ops = Diff.diff(ko, kx), m = new Int32Array(O.length).fill(-1);
+  let i = 0, j = 0;
+  for (const o of ops) { if (o === 0) m[i++] = j++; else if (o === 1) i++; else j++; }
+  return m;
+}
+function rangeEq(X, x0, x1, Y, y0, y1) {
+  if (x1 - x0 !== y1 - y0) return false;
+  for (let k = 0; k < x1 - x0; k++) if (X[x0 + k] !== Y[y0 + k]) return false;
+  return true;
+}
+/* Split O/A/B into regions: same | L (only left changed) | R | both (identical change) | conflict */
+function diff3(O, A, B, noBase) {
+  const mA = matchMap(O, A), mB = matchMap(O, B), nO = O.length, nA = A.length, nB = B.length, regs = [];
+  const push = r => {
+    const last = regs[regs.length - 1];
+    if (r.kind === 'same' && last && last.kind === 'same') { last.o1 = r.o1; last.a1 = r.a1; last.b1 = r.b1; return; }
+    regs.push(r);
+  };
+  let i = 0, a = 0, b = 0;
+  for (;;) {
+    const s = i;
+    while (i < nO && mA[i] === a && mB[i] === b) { i++; a++; b++; }   // stable: base line kept on both sides
+    if (i > s) push({ kind: 'same', o0: s, o1: i, a0: a - (i - s), a1: a, b0: b - (i - s), b1: b });
+    if (i >= nO && a >= nA && b >= nB) break;
+    let j = i;
+    while (j < nO && !(mA[j] >= 0 && mB[j] >= 0)) j++;                // next sync point
+    const a1 = j < nO ? mA[j] : nA, b1 = j < nO ? mB[j] : nB;
+    const r = { o0: i, o1: j, a0: a, a1, b0: b, b1 };
+    const aSame = rangeEq(O, i, j, A, a, a1), bSame = rangeEq(O, i, j, B, b, b1);
+    if (aSame && bSame) r.kind = 'same';
+    else if (rangeEq(A, a, a1, B, b, b1)) r.kind = 'both';
+    else if (noBase) r.kind = 'conflict';
+    else r.kind = aSame ? 'R' : bSame ? 'L' : 'conflict';
+    push(r);
+    i = j; a = a1; b = b1;
+  }
+  for (const r of regs) r.choice = r.def = { same: 'O', L: 'L', R: 'R', both: 'L', conflict: null }[r.kind];
+  return regs;
+}
+
+/* Parse a file with Git conflict markers back into ours / base / theirs */
+function parseConflicts(lines) {
+  const L = [], O = [], R = [];
+  let mode = 0, n = 0, hasBase = false, ln = '', on = '', rn = '';
+  for (const s of lines) {
+    if (mode === 0 && s.startsWith('<<<<<<<')) { mode = 1; n++; if (!ln) ln = s.slice(7).trim(); continue; }
+    if (mode === 1 && s.startsWith('|||||||')) { mode = 2; hasBase = true; if (!on) on = s.slice(7).trim(); continue; }
+    if ((mode === 1 || mode === 2) && /^={7}\s*$/.test(s)) { mode = 3; continue; }
+    if (mode === 3 && s.startsWith('>>>>>>>')) { mode = 0; if (!rn) rn = s.slice(7).trim(); continue; }
+    if (mode === 0) { L.push(s); O.push(s); R.push(s); }
+    else (mode === 1 ? L : mode === 2 ? O : R).push(s);
+  }
+  return n && mode === 0 ? { L, O, R, n, hasBase, ln, on, rn } : null;
+}
+
+function regionLines(r) {
+  const L = () => M.L.lines.slice(r.a0, r.a1), R = () => M.R.lines.slice(r.b0, r.b1);
+  switch (r.choice) {
+    case 'O': return M.O.lines.slice(r.o0, r.o1);
+    case 'L': return L();
+    case 'R': return R();
+    case 'LR': return L().concat(R());
+    case 'RL': return R().concat(L());
+    case 'C': return r.custom;
+    default: return null;
+  }
+}
+function markerLines(r) {
+  const out = [`<<<<<<< ${M.L.name || 'left'}`].concat(M.L.lines.slice(r.a0, r.a1));
+  if (!M.noBase) out.push(`||||||| ${M.O.name || 'base'}`, ...M.O.lines.slice(r.o0, r.o1));
+  out.push('=======', ...M.R.lines.slice(r.b0, r.b1), `>>>>>>> ${M.R.name || 'right'}`);
+  return out;
+}
+const isMarker = s => /^(<{7}|\|{7}|>{7})|^={7}\s*$/.test(s);
+function buildOutput() {
+  if (M.manual) return { lines: M.manual, parts: null };
+  const lines = [], parts = [];
+  M.regions.forEach((r, i) => {
+    let ls = regionLines(r), cls;
+    if (ls === null) { ls = markerLines(r); cls = 'oX'; }
+    else cls = r.kind === 'same' ? '' : r.kind === 'both' ? 'oB' : (r.choice === 'LR' || r.choice === 'RL') ? 'oM' : 'o' + r.choice;
+    parts.push({ i, start: lines.length, n: ls.length, cls });
+    for (const l of ls) lines.push(l);
+  });
+  return { lines, parts };
+}
+const unresolvedCount = () => M.manual
+  ? M.manual.filter(l => l.startsWith('<<<<<<<')).length
+  : M.regions.filter(r => r.choice === null).length;
+
+/* ----- rendering ----- */
+function mcol(S, x0, x1, cls, o0, o1) {
+  if (x1 <= x0) return `<div class="mcol none${cls}"></div>`;
+  const inl = o1 !== undefined && !M.noBase && o1 - o0 === x1 - x0 && x1 - x0 <= 200;
+  let h = '';
+  for (let x = x0; x < x1; x++) {
+    const t = inl ? inlineDiff(M.O.lines[o0 + x - x0], S.lines[x])[1] : esc(S.lines[x]);
+    h += `<div class="ml"><span class="ln">${x + 1}</span><span class="c">${t}</span></div>`;
+  }
+  return `<div class="mcol${cls}">${h}</div>`;
+}
+function mregHtml(r, i) {
+  if (r.kind === 'same') {
+    const n = r.o1 - r.o0;
+    if (M.only) return `<div class="sk" data-r="${i}">⋯ ${n.toLocaleString()} unchanged line${n === 1 ? '' : 's'} ⋯</div>`;
+    return `<div class="mreg k-same" data-r="${i}" style="contain-intrinsic-size:auto ${n * 19}px"><div class="mcols">` +
+      mcol(M.L, r.a0, r.a1, '') + mcol(M.O, r.o0, r.o1, '') + mcol(M.R, r.b0, r.b1, '') + '</div></div>';
+  }
+  const c = r.choice, res = c !== null;
+  const lab = r.kind === 'conflict' ? (res ? '✓ Conflict resolved' : '⚠ Conflict')
+    : r.kind === 'both' ? 'Same change on both sides' : `Changed in ${r.kind === 'L' ? 'left' : 'right'} only`;
+  const usesL = c === 'L' || c === 'LR' || c === 'RL' || (r.kind === 'both' && c === 'R');
+  const usesR = c === 'R' || c === 'LR' || c === 'RL' || (r.kind === 'both' && c === 'L');
+  const btn = (k, t) => `<button data-ch="${k}"${c === k ? ' class="on"' : ''}>${t}</button>`;
+  return `<div class="mreg k-${r.kind}${res ? ' res' : ''}${i === M.cur ? ' cur' : ''}" data-r="${i}">` +
+    `<div class="mhd"><span class="lbl">${lab}</span>` +
+    (res ? `<span class="using">→ ${CH_NAME[c]}${c === r.def ? ' (automatic)' : ''}</span>` : '') + '<span class="sp"></span>' +
+    btn('L', '◀ Left') + btn('R', 'Right ▶') + btn('LR', 'Left + Right') + btn('RL', 'Right + Left') + btn('O', 'Base') + btn('C', '✎ Edit…') +
+    '</div><div class="mcols">' +
+    mcol(M.L, r.a0, r.a1, (r.kind !== 'R' ? ' chg' : '') + (usesL ? ' pick' : ''), r.o0, r.o1) +
+    mcol(M.O, r.o0, r.o1, c === 'O' ? ' pick' : '') +
+    mcol(M.R, r.b0, r.b1, (r.kind !== 'L' ? ' chg' : '') + (usesR ? ' pick' : ''), r.o0, r.o1) +
+    '</div></div>';
+}
+function renderOutput(keep) {
+  const ob = $('#m-obody'), top = keep ? ob.scrollTop : 0, { lines, parts } = buildOutput();
+  const ln = (k, cls) => `<div class="ol ${cls}"><span class="ln">${k + 1}</span><span class="c">${esc(lines[k])}</span></div>`;
+  let h = '';
+  if (!parts) {
+    h = '<div class="banner">Output edited by hand. Choosing a block above discards these edits.</div>';
+    for (let k = 0; k < lines.length; k += 200) {
+      let s = '';
+      for (let j = k; j < Math.min(lines.length, k + 200); j++) s += ln(j, 'oC');
+      h += `<div class="blk" style="contain-intrinsic-size:auto ${Math.min(200, lines.length - k) * 19}px">${s}</div>`;
+    }
+  } else for (const p of parts) {
+    let s = '';
+    for (let k = p.start; k < p.start + p.n; k++) s += ln(k, p.cls + (p.cls === 'oX' && isMarker(lines[k]) ? ' mk' : ''));
+    h += `<div class="oreg${p.i === M.cur ? ' cur' : ''}" data-r="${p.i}" style="content-visibility:auto;contain-intrinsic-size:auto ${p.n * 19}px">${s}</div>`;
+  }
+  ob.innerHTML = h;
+  ob.scrollTop = top;
+}
+function renderMerge(keep) {
+  const body = $('#m-body'), top = keep ? body.scrollTop : 0;
+  if (!M.L.loaded && !M.O.loaded && !M.R.loaded) {
+    body.innerHTML = `<div class="empty-state"><h2>3-way Merge</h2>
+      <div>Load <b>Left</b> (your version), <b>Base</b> (the common ancestor) and <b>Right</b> (their version).<br>
+      Changes made on one side only are merged automatically; overlapping changes become conflicts you resolve block by block.<br>
+      Or open a file that already contains Git conflict markers.</div>
+      <div class="btns"><button data-act="L">📄 Left…</button><button data-act="O">📄 Base…</button><button data-act="R">📄 Right…</button>
+      <button data-act="C">⚠ Conflicted file…</button></div></div>`;
+    $('#m-obody').innerHTML = '';
+    updateMergeBars();
+    return;
+  }
+  body.innerHTML = M.regions.map(mregHtml).join('') || '<div class="sk">All inputs are empty</div>';
+  body.scrollTop = top;
+  renderOutput(keep);
+  updateMergeBars();
+}
+function updateMergeBars() {
+  for (const s of ['L', 'O', 'R']) {
+    const S = M[s];
+    $('#m-path' + s).innerHTML = S.loaded
+      ? `<span>${SIDE_LABEL[s]}:</span> <b>${esc(S.name)}</b> <span>${esc(sideMeta(S))}</span>`
+      : `${SIDE_LABEL[s]}: click or drop a file`;
+  }
+  const any = M.L.loaded || M.O.loaded || M.R.loaded;
+  const ch = M.regions.filter(r => r.kind !== 'same'), nConf = ch.filter(r => r.kind === 'conflict').length, unres = unresolvedCount();
+  $('#m-oname').innerHTML = `<b>Output</b> → ${esc(M.out.name || 'merged.txt')}` +
+    (GIT ? ' <span>(Git merge result: Save, then press ✓ Done)</span>' : M.out.handle ? '' : ' <span>(not saved yet)</span>') +
+    (M.dirty ? ' <span class="dirty">● modified</span>' : '');
+  $('#m-undo').disabled = !M.undo.length;
+  $('#m-prev').disabled = $('#m-next').disabled = !ch.length;
+  $('#m-nextc').disabled = $('#m-allL').disabled = $('#m-allR').disabled = !unres || !!M.manual;
+  $('#m-save').disabled = $('#m-saveas').disabled = $('#m-edit').disabled = !any;
+  let st = 'Ready';
+  if (any) {
+    st = `${ch.length} change${ch.length === 1 ? '' : 's'} · ${ch.length - nConf} merged automatically · ${nConf} conflict${nConf === 1 ? '' : 's'}` +
+      (unres ? ` · <b class="r">${unres} unresolved</b>` : nConf ? ' · <b>all resolved ✓</b>' : '');
+    if (M.noBase) st += ' · file has no base section, so every difference is a conflict';
+    else if (!M.O.loaded) st += ' · <b>no base loaded</b>: open the common ancestor for automatic merging';
+    if (M.manual) st += ' · output edited by hand';
+  }
+  $('#m-status').innerHTML = st;
+}
+
+/* ----- navigation & choices ----- */
+function gotoRegion(i, scrollTop = true, scrollOut = true) {
+  M.cur = i;
+  $$('#m-body .mreg.cur, #m-obody .oreg.cur').forEach(e => e.classList.remove('cur'));
+  const a = $(`#m-body [data-r="${i}"]`), b = $(`#m-obody .oreg[data-r="${i}"]`);
+  if (a) { a.classList.add('cur'); if (scrollTop) a.scrollIntoView({ block: 'center' }); }
+  if (b) { b.classList.add('cur'); if (scrollOut) b.scrollIntoView({ block: 'center' }); }
+  updateMergeBars();
+}
+function navMerge(dir, conflictsOnly) {
+  const idx = [];
+  M.regions.forEach((r, i) => { if (conflictsOnly ? r.choice === null : r.kind !== 'same') idx.push(i); });
+  if (!idx.length) { if (conflictsOnly) toast('No unresolved conflicts left'); return; }
+  const t = dir > 0 ? (idx.find(i => i > M.cur) ?? idx[0]) : ([...idx].reverse().find(i => i < M.cur) ?? idx[idx.length - 1]);
+  gotoRegion(t);
+}
+function pushMUndo() {
+  M.undo.push({ ch: M.regions.map(r => [r.choice, r.custom]), manual: M.manual, dirty: M.dirty });
+  if (M.undo.length > 200) M.undo.shift();
+}
+function undoMerge() {
+  const u = M.undo.pop(); if (!u) return;
+  M.regions.forEach((r, k) => { r.choice = u.ch[k][0]; r.custom = u.ch[k][1]; });
+  M.manual = u.manual; M.dirty = u.dirty;
+  renderMerge(true);
+}
+function refreshRegion(i) {
+  M.cur = i;
+  const el = $(`#m-body [data-r="${i}"]`);
+  if (el) el.outerHTML = mregHtml(M.regions[i], i);
+  renderOutput(true);
+  gotoRegion(i, false, true);
+}
+function setChoice(i, c) {
+  const r = M.regions[i];
+  if (!r || r.kind === 'same') return;
+  if (M.manual && !confirm('The output was edited by hand. Discard those edits and go back to block choices?')) return;
+  if (c === 'C') {
+    const cur = regionLines(r) || markerLines(r);
+    openTextEditor(`Edit merged block (base lines ${r.o0 + 1}–${r.o1})`, cur.join('\n') + (cur.length ? '\n' : ''), 0, v => {
+      const wasManual = !!M.manual;
+      pushMUndo();
+      M.manual = null; r.custom = splitEdited(v).lines; r.choice = 'C'; M.dirty = true;
+      if (wasManual) { renderMerge(true); gotoRegion(i, false, true); } else refreshRegion(i);
+    });
+    return;
+  }
+  const wasManual = !!M.manual;
+  pushMUndo();
+  M.manual = null; r.choice = c; M.dirty = true;
+  if (wasManual) { renderMerge(true); gotoRegion(i, false, true); } else refreshRegion(i);
+}
+function resolveAll(c) {
+  if (!unresolvedCount() || M.manual) return;
+  pushMUndo();
+  for (const r of M.regions) if (r.choice === null) r.choice = c;
+  M.dirty = true;
+  renderMerge(true);
+}
+function editOutput() {
+  const { lines } = buildOutput();
+  openTextEditor('Edit merged output', lines.join('\n') + (lines.length ? '\n' : ''), 0, v => {
+    pushMUndo();
+    M.manual = splitEdited(v).lines; M.dirty = true;
+    renderOutput(true); updateMergeBars();
+  });
+}
+
+/* ----- loading & saving ----- */
+function computeMerge() {
+  M.regions = diff3(M.O.lines, M.L.lines, M.R.lines, M.noBase);
+  M.cur = -1; M.manual = null; M.undo = []; M.dirty = false;
+  renderMerge();
+  const first = M.regions.findIndex(r => r.choice === null);
+  if (first >= 0) gotoRegion(first);
+}
+async function mergeSet(pairs) {
+  if (M.dirty && !confirm('Discard the current merge result?')) return;
+  const loaded = [];
+  try {
+    for (const [side, src] of pairs) {
+      const S = await readSource(src);
+      if (S.binary) { toast(`${S.name} looks binary; merge works on text files only.`, 'err'); return; }
+      loaded.push([side, S]);
+    }
+  } catch (e) { toast(e.message, 'err'); return; }
+  if (M.noBase) { M.L = blankSide(); M.O = blankSide(); M.R = blankSide(); M.noBase = false; }
+  for (const [side, S] of loaded) M[side] = S;
+  const ref = M.L.loaded ? M.L : loaded[0][1];
+  M.out = { name: ref.name, handle: null, enc: ref.enc, eol: ref.eol, bom: ref.bom, finalEol: ref.finalEol };
+  computeMerge();
+}
+async function mergeOpen(side) {
+  let src;
+  try { src = await pickFile('ct-merge-' + side); } catch (e) { toast(e.message, 'err'); return; }
+  if (src) await mergeSet([[side, src]]);
+}
+async function mergeOpenConflicted(src) {
+  if (M.dirty && !confirm('Discard the current merge result?')) return;
+  let S;
+  try {
+    src = src || await pickFile('ct-merge-conflict');
+    if (!src) return;
+    S = await readSource(src);
+  } catch (e) { toast(e.message, 'err'); return; }
+  const p = !S.binary && parseConflicts(S.lines);
+  if (!p) { toast(`No complete conflict markers (<<<<<<< ======= >>>>>>>) found in ${S.name}`, 'err'); return; }
+  const mk = (lines, name) => Object.assign(blankSide(), { lines, name, loaded: true, eol: S.eol, enc: S.enc, bom: S.bom, finalEol: S.finalEol });
+  M.L = mk(p.L, p.ln || 'ours');
+  M.O = mk(p.O, p.hasBase ? (p.on || 'base') : '(no base in file)');
+  M.R = mk(p.R, p.rn || 'theirs');
+  M.noBase = !p.hasBase;
+  M.out = { name: S.name, handle: S.handle, enc: S.enc, eol: S.eol, bom: S.bom, finalEol: S.finalEol };
+  switchTab('merge');
+  computeMerge();
+  toast(`${S.name}: ${p.n} conflict block${p.n === 1 ? '' : 's'} loaded` +
+    (p.hasBase ? '' : '. Tip: "git config merge.conflictStyle diff3" adds the base section'));
+}
+async function saveMerge(as) {
+  const { lines } = buildOutput(), unres = unresolvedCount(), o = M.out;
+  if (unres && !confirm(`${unres} conflict${unres === 1 ? ' is' : 's are'} still unresolved.\nSave anyway, with conflict markers?`)) return;
+  const bytes = encodeText(lines.join(o.eol) + (o.finalEol && lines.length ? o.eol : ''), o.enc, o.bom);
+  try {
+    if (GIT && !as) { // hand the result back to Git through the local bridge
+      const r = await fetch(`/save?t=${GIT.t}&clean=${unres ? 0 : 1}`, { method: 'POST', body: bytes });
+      if (!r.ok) throw new Error('bridge answered HTTP ' + r.status);
+      M.dirty = false;
+      toast(unres ? `Saved ${o.name} with conflict markers. Git will keep it marked as conflicted.`
+                  : `Saved ${o.name}. Press "✓ Done – back to Git" to finish.`);
+      updateMergeBars();
+      return;
+    }
+    let h = as ? null : o.handle;
+    if (h && !await ensurePerm(h, 'readwrite')) h = null;
+    if (!h) {
+      if (!window.showSaveFilePicker) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([bytes])); a.download = o.name || 'merged.txt'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        M.dirty = false; updateMergeBars(); return;
+      }
+      h = await showSaveFilePicker({ id: 'ct-merge-out', suggestedName: o.name || 'merged.txt' });
+    }
+    const w = await h.createWritable(); await w.write(bytes); await w.close();
+    o.handle = h; o.name = h.name; M.dirty = false;
+    toast(`Saved ${h.name}${unres ? ` (${unres} conflict${unres === 1 ? '' : 's'} left as markers)` : ''}`);
+    updateMergeBars();
+  } catch (e) { if (e.name !== 'AbortError') toast('Save failed: ' + e.message, 'err'); }
+}
+
+/* =====================================================================
+   Drag & drop
+   ===================================================================== */
+function dropHandles(e) {
+  // must request all handles synchronously, before the first await
+  const items = [...e.dataTransfer.items].filter(i => i.kind === 'file');
+  return Promise.all(items.map(i => i.getAsFileSystemHandle ? i.getAsFileSystemHandle() : Promise.resolve(i.getAsFile())));
+}
+function setupDrop(section, onDrop, sides = ['L', 'R']) {
+  let hl = null;
+  const clear = () => { if (hl) hl.classList.remove('drop'); hl = null; };
+  const sideAt = x => {
+    const r = section.getBoundingClientRect();
+    return sides[Math.min(sides.length - 1, Math.max(0, Math.floor((x - r.left) / r.width * sides.length)))];
+  };
+  section.addEventListener('dragover', e => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    const el = section.querySelector(`.path[data-side="${sideAt(e.clientX)}"]`);
+    if (el !== hl) { clear(); hl = el; el.classList.add('drop'); }
+  });
+  section.addEventListener('dragleave', e => { if (!section.contains(e.relatedTarget)) clear(); });
+  section.addEventListener('drop', async e => {
+    e.preventDefault(); clear();
+    const side = sideAt(e.clientX);
+    const hs = (await dropHandles(e)).filter(Boolean);
+    if (hs.length) onDrop(side, hs);
+  });
+}
+setupDrop($('#folder'), async (side, hs) => {
+  const dirs = hs.filter(h => h.kind === 'directory');
+  if (dirs.length >= 2) { F.L = { name: dirs[0].name, handle: dirs[0] }; F.R = { name: dirs[1].name, handle: dirs[1] }; return scan(); }
+  if (dirs.length === 1) { F[side] = { name: dirs[0].name, handle: dirs[0] }; return scan(); }
+  // two files dropped on folder view → open text compare
+  if (!confirmDiscard(['L', 'R'])) return;
+  await loadSide('L', hs[0]); if (hs[1]) await loadSide('R', hs[1]);
+  T.srcNode = null; T.undo = []; T.cur = -1; switchTab('text'); recompute();
+  if (!hasFS) toast('Folder drag & drop needs Edge or Chrome — use the folder buttons.', 'err');
+});
+setupDrop($('#text'), async (side, hs) => {
+  const files = hs.filter(h => h.kind !== 'directory');
+  if (!files.length) { toast('Drop files here — folders go to Folder Compare.', 'err'); return; }
+  try {
+    if (files.length >= 2) {
+      if (!confirmDiscard(['L', 'R'])) return;
+      await loadSide('L', files[0]); await loadSide('R', files[1]);
+    } else {
+      if (!confirmDiscard([side])) return;
+      await loadSide(side, files[0]);
+    }
+  } catch (e) { toast(e.message, 'err'); return; }
+  T.srcNode = null; T.undo = []; T.cur = -1; recompute();
+});
+setupDrop($('#merge'), async (side, hs) => {
+  const files = hs.filter(h => h.kind !== 'directory');
+  if (!files.length) return;
+  if (files.length >= 3) await mergeSet([['L', files[0]], ['O', files[1]], ['R', files[2]]]);
+  else if (files.length === 2) await mergeSet([['L', files[0]], ['R', files[1]]]);
+  else await mergeSet([[side, files[0]]]);
+}, ['L', 'O', 'R']);
+
+/* =====================================================================
+   Wiring
+   ===================================================================== */
+function switchTab(t) {
+  $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $$('.view').forEach(v => v.classList.toggle('on', v.id === t));
+  if (t === 'folder') renderFolder(); else updateVp();
+}
+$$('.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+// theme
+const setTheme = t => { document.documentElement.dataset.theme = t; store.set('theme', t); };
+setTheme(store.get('theme', matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+$('#theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+$('#help-btn').onclick = () => $('#help').showModal();
+$('#help-close').onclick = () => $('#help').close();
+
+// folder toolbar
+$('#f-pickL').onclick = () => pickFolder('L');
+$('#f-pickR').onclick = () => pickFolder('R');
+$('#f-pathL').onclick = () => pickFolder('L');
+$('#f-pathR').onclick = () => pickFolder('R');
+$('#f-rescan').onclick = () => scan();
+$('#f-swap').onclick = () => {
+  [F.L, F.R] = [F.R, F.L];
+  if (F.root) {
+    forEachNode(F.root, n => { [n.L, n.R] = [n.R, n.L]; if (n.st === 'L') n.st = 'R'; else if (n.st === 'R') n.st = 'L'; });
+  }
+  renderFolder();
+};
+$('#f-filter').onchange = e => { F.filter = e.target.value; renderFolder(); };
+$('#f-mode').value = F.mode;
+$('#f-mode').onchange = e => { F.mode = e.target.value; store.set('fmode', F.mode); scan(); };
+$('#f-excl').value = store.get('fexcl', '.git, node_modules, __pycache__, .vs, Thumbs.db, desktop.ini, .DS_Store');
+$('#f-excl').onchange = e => { store.set('fexcl', e.target.value); scan(); };
+$('#f-expand').onclick = () => { if (F.root) { forEachNode(F.root, n => { if (n.kind === 'dir') n.expanded = true; }); renderFolder(); } };
+$('#f-collapse').onclick = () => { if (F.root) { forEachNode(F.root, n => { n.expanded = false; }); renderFolder(); } };
+$('#f-open').onclick = () => openPair(F.sel);
+$('#f-copyR').onclick = () => copySel('L');
+$('#f-copyL').onclick = () => copySel('R');
+
+const fbody = $('#f-body');
+let fRaf = 0;
+fbody.addEventListener('scroll', () => { if (!fRaf) fRaf = requestAnimationFrame(() => { fRaf = 0; paintFolder(); }); });
+fbody.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act) { pickFolder(act.dataset.act === 'pickL' ? 'L' : 'R'); return; }
+  const r = e.target.closest('.fr'); if (!r) return;
+  const n = F.rows[+r.dataset.i];
+  if (e.target.closest('[data-tw]')) { F.sel = n; toggle(n); return; }
+  selectNode(n);
+});
+fbody.addEventListener('dblclick', e => {
+  const r = e.target.closest('.fr'); if (!r || e.target.closest('[data-tw]')) return;
+  const n = F.rows[+r.dataset.i];
+  if (n.kind === 'dir') toggle(n); else openPair(n);
+});
+fbody.addEventListener('keydown', e => {
+  const rows = F.rows; if (!rows.length) return;
+  let i = rows.indexOf(F.sel);
+  const n = F.sel, page = Math.max(1, Math.floor(fbody.clientHeight / RH) - 1);
+  switch (e.key) {
+    case 'ArrowDown': i = Math.min(rows.length - 1, i + 1); break;
+    case 'ArrowUp': i = Math.max(0, i - 1); break;
+    case 'PageDown': i = Math.min(rows.length - 1, i + page); break;
+    case 'PageUp': i = Math.max(0, i - page); break;
+    case 'Home': i = 0; break;
+    case 'End': i = rows.length - 1; break;
+    case 'ArrowRight': if (n && n.kind === 'dir' && !n.expanded) { toggle(n, true); e.preventDefault(); return; } i = Math.min(rows.length - 1, i + 1); break;
+    case 'ArrowLeft':
+      if (n && n.kind === 'dir' && n.expanded) { toggle(n, false); e.preventDefault(); return; }
+      if (n && n.parent && n.parent.depth >= 0) { e.preventDefault(); selectNode(n.parent, true); return; }
+      return;
+    case 'Enter': if (n) { if (n.kind === 'dir') toggle(n); else openPair(n); } e.preventDefault(); return;
+    default: return;
+  }
+  e.preventDefault();
+  selectNode(rows[Math.max(0, i)], true);
+});
+new ResizeObserver(() => { if ($('#folder').classList.contains('on')) paintFolder(); }).observe(fbody);
+
+// text toolbar
+for (const s of ['L', 'R']) {
+  $('#t-open' + s).onclick = () => openFileFor(s);
+  $('#t-path' + s).onclick = () => openFileFor(s);
+  $('#t-edit' + s).onclick = () => openEditor(s, T.cur >= 0 ? (s === 'L' ? T.hunks[T.cur].a0 : T.hunks[T.cur].b0) : 0);
+  $('#t-save' + s).onclick = () => saveSide(s);
+}
+$('#t-swap').onclick = () => {
+  [T.L, T.R] = [T.R, T.L];
+  T.undo.forEach(u => u.side = u.side === 'L' ? 'R' : 'L');
+  recompute(true);
+};
+$('#t-undo').onclick = undo;
+$('#t-prev').onclick = prevHunk;
+$('#t-next').onclick = nextHunk;
+for (const [id, key] of [['o-only', 'only'], ['o-ws', 'ws'], ['o-case', 'case']]) {
+  const cb = $('#' + id);
+  cb.checked = !!T.opts[key];
+  cb.onchange = () => { T.opts[key] = cb.checked; store.set('topts', T.opts); key === 'only' ? renderText() : recompute(true); };
+}
+const tbody = $('#t-body');
+tbody.addEventListener('scroll', () => requestAnimationFrame(updateVp));
+tbody.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act) { const a = act.dataset.act; (a.startsWith('open') ? openFileFor : openEditor)(a.slice(-1), 0); return; }
+  const cp = e.target.closest('.cp');
+  if (cp) { copyHunk(+cp.dataset.h, cp.dataset.cp); return; }
+  const r = e.target.closest('.row[data-h]');
+  if (r) gotoHunk(+r.dataset.h, false);
+});
+tbody.addEventListener('dblclick', e => {
+  const cell = e.target.closest('.c'), row = e.target.closest('.row');
+  if (!cell || !row) return;
+  const side = cell === row.children[1] ? 'L' : 'R', r = T.rows[+row.dataset.i];
+  let line = side === 'L' ? r.l : r.r;
+  if (line < 0) { // filler row: find nearest real line on that side
+    const h = T.hunks[r.h]; line = side === 'L' ? h.a0 : h.b0;
+  }
+  openEditor(side, line);
+});
+$('#t-ovw').addEventListener('click', e => {
+  if (!T.hunks.length) return;
+  const r = e.currentTarget.getBoundingClientRect(), target = (e.clientY - r.top) / r.height * T.rows.length;
+  let best = 0;
+  T.hunks.forEach((h, i) => { if (Math.abs(h.row - target) < Math.abs(T.hunks[best].row - target)) best = i; });
+  gotoHunk(best);
+});
+$('#ed-ok').onclick = applyEditor;
+$('#ed-cancel').onclick = () => $('#ed').close();
+$('#ed-ta').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); applyEditor(); }
+  if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '\t'); }
+});
+
+// merge toolbar
+for (const s of ['L', 'O', 'R']) {
+  $('#m-open' + s).onclick = () => mergeOpen(s);
+  $('#m-path' + s).onclick = () => mergeOpen(s);
+}
+$('#m-openC').onclick = () => mergeOpenConflicted();
+$('#m-swap').onclick = () => {
+  if (M.dirty && !confirm('Swapping recomputes the merge and discards your block choices. Continue?')) return;
+  [M.L, M.R] = [M.R, M.L];
+  computeMerge();
+};
+$('#m-undo').onclick = undoMerge;
+$('#m-prev').onclick = () => navMerge(-1);
+$('#m-next').onclick = () => navMerge(1);
+$('#m-nextc').onclick = () => navMerge(1, true);
+$('#m-allL').onclick = () => resolveAll('L');
+$('#m-allR').onclick = () => resolveAll('R');
+$('#m-edit').onclick = editOutput;
+$('#m-save').onclick = () => saveMerge(false);
+$('#m-saveas').onclick = () => saveMerge(true);
+$('#m-only').checked = M.only;
+$('#m-only').onchange = e => { M.only = e.target.checked; store.set('monly', M.only); renderMerge(); if (M.cur >= 0) gotoRegion(M.cur); };
+$('#m-body').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act) { act.dataset.act === 'C' ? mergeOpenConflicted() : mergeOpen(act.dataset.act); return; }
+  const reg = e.target.closest('[data-r]'); if (!reg) return;
+  const i = +reg.dataset.r, b = e.target.closest('[data-ch]');
+  if (b) setChoice(i, b.dataset.ch);
+  else if (M.regions[i].kind !== 'same') gotoRegion(i, false, true);
+});
+$('#m-obody').addEventListener('click', e => {
+  const reg = e.target.closest('.oreg'); if (!reg) return;
+  const i = +reg.dataset.r;
+  if (M.regions[i] && M.regions[i].kind !== 'same') gotoRegion(i, true, false);
+});
+{ // draggable splitter between the 3 columns and the output pane
+  const split = $('#m-split'), wrap = $('#m-outwrap'), saved = store.get('msplit', 0);
+  if (saved) wrap.style.height = saved + 'px';
+  split.addEventListener('pointerdown', e => {
+    split.setPointerCapture(e.pointerId);
+    const y0 = e.clientY, h0 = wrap.offsetHeight, max = $('#merge').clientHeight - 160;
+    split.onpointermove = ev => { wrap.style.height = Math.max(90, Math.min(max, h0 - (ev.clientY - y0))) + 'px'; };
+    split.onpointerup = () => { split.onpointermove = null; store.set('msplit', wrap.offsetHeight); };
+  });
+}
+
+// global keys
+document.addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  const view = $('.view.on').id, k = e.key;
+  if (e.altKey && (k === '1' || k === '2' || k === '3')) { switchTab(['folder', 'text', 'merge'][+k - 1]); e.preventDefault(); return; }
+  if (k === 'F1') { $('#help').showModal(); e.preventDefault(); return; }
+  if (k === 'F5') { if (view === 'folder') scan(); e.preventDefault(); return; }
+  const next = (k === 'F8' && !e.shiftKey) || (e.altKey && k === 'ArrowDown');
+  const prev = k === 'F7' || (e.altKey && k === 'ArrowUp');
+  const save = e.ctrlKey && k.toLowerCase() === 's', und = e.ctrlKey && k.toLowerCase() === 'z';
+  if (view === 'text') {
+    if (next) nextHunk();
+    else if (prev) prevHunk();
+    else if (e.altKey && k === 'ArrowRight' && T.cur >= 0) copyHunk(T.cur, 'R');
+    else if (e.altKey && k === 'ArrowLeft' && T.cur >= 0) copyHunk(T.cur, 'L');
+    else if (save) saveAll();
+    else if (und) undo();
+    else return;
+    e.preventDefault();
+  } else if (view === 'merge') {
+    if (next) navMerge(1);
+    else if (prev) navMerge(-1);
+    else if (k === 'F8' && e.shiftKey) navMerge(1, true);
+    else if (e.altKey && k === 'ArrowLeft' && M.cur >= 0) setChoice(M.cur, 'L');
+    else if (e.altKey && k === 'ArrowRight' && M.cur >= 0) setChoice(M.cur, 'R');
+    else if (save) saveMerge(false);
+    else if (und) undoMerge();
+    else return;
+    e.preventDefault();
+  }
+});
+window.addEventListener('beforeunload', e => { if (T.L.dirty || T.R.dirty || M.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// expose for debugging / automation from the dev console
+window.CompareTool = { T, F, M, Diff, diff3, parseConflicts, buildOutput, computeMerge, recompute, loadSide, scan };
+
+renderFolder();
+renderText();
+renderMerge();
+
+/* ----- Git mergetool / difftool session (served by CompareTool-git.ps1 on localhost) ----- */
+(async () => {
+  const t = new URLSearchParams(location.search).get('t');
+  if (!t || !location.protocol.startsWith('http')) return;
+  try {
+    const r = await fetch('/session?t=' + encodeURIComponent(t));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const s = await r.json();
+    GIT = { t, mode: s.mode };
+    const side = f => {
+      if (!f || !f.present) return Object.assign(blankSide(), { name: (f ? f.label : '') + ' (none)' });
+      const bin = Uint8Array.from(atob(f.b64), c => c.charCodeAt(0));
+      return Object.assign(blankSide(), decodeBuffer(bin), { name: f.label, loaded: true, size: bin.length });
+    };
+    document.title = `CompareTool · git ${s.mode} · ${s.mergedName}`;
+    $('.brand').insertAdjacentHTML('beforeend',
+      ` <span style="color:var(--mut);font-weight:400">· git ${s.mode}: ${esc(s.mergedName)}</span>`);
+    if (s.mode === 'merge') {
+      M.L = side(s.L); M.O = side(s.O); M.R = side(s.R); M.noBase = false;
+      if (M.L.binary || M.R.binary) {
+        toast('This is a binary file. Resolve it in Git with "git checkout --ours" or "--theirs".', 'err');
+        M.L = blankSide(); M.O = blankSide(); M.R = blankSide();
+      }
+      const ref = M.L.loaded ? M.L : M.R;
+      M.out = { name: s.mergedName, handle: null, enc: ref.enc === 'binary' ? 'utf-8' : ref.enc,
+                eol: ref.eol, bom: ref.bom, finalEol: ref.finalEol };
+      switchTab('merge');
+      computeMerge();
+    } else {
+      T.L = side(s.L); T.R = side(s.R);
+      switchTab('text');
+      recompute();
+      if (T.hunks.length) gotoHunk(0);
+    }
+    const q = '?t=' + encodeURIComponent(t);
+    setInterval(() => fetch('/ping' + q).catch(() => {}), 10000);
+    addEventListener('pagehide', () => { if (!GIT.finished) navigator.sendBeacon('/done' + q); });
+    // explicit "Done" button: hands control back to Git immediately
+    const done = document.createElement('button');
+    done.className = 'pri';
+    done.textContent = '✓ Done – back to Git';
+    done.title = s.mode === 'merge' ? 'Finish: Git marks the file resolved if it was saved without conflict markers' : 'Finish: Git moves on to the next file';
+    $('header .sp').after(done);
+    done.onclick = async () => {
+      const dirty = s.mode === 'merge' ? M.dirty : (T.L.dirty || T.R.dirty);
+      if (dirty && !confirm('You have unsaved changes. Finish without saving them?')) return;
+      if (s.mode === 'merge' && unresolvedCount() && !M.dirty && !confirm('Conflicts are still unresolved, so Git will leave this file conflicted. Finish anyway?')) return;
+      GIT.finished = true;
+      M.dirty = false; T.L.dirty = T.R.dirty = false;
+      try { await fetch('/done' + q + '&final=1'); } catch {}
+      document.body.innerHTML = '<div class="empty-state"><h2>✓ Handed back to Git</h2><div>You can close this window.</div></div>';
+      window.close();
+    };
+  } catch (e) { toast('Could not load the Git session: ' + e.message, 'err'); }
+})();
+</script>
+</body>
+</html>
