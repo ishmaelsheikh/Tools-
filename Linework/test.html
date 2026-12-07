@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RUNNING</title>
+<style>
+  body{font:14px system-ui,sans-serif;margin:16px;color:#1a2229}
+  table{border-collapse:collapse;margin-top:8px} td{padding:3px 10px;border-bottom:1px solid #e3e7ea;vertical-align:top}
+  .pass{color:#2f8a4c;font-weight:600} .fail{color:#c2412d;font-weight:600}
+  iframe{width:1280px;height:800px;border:1px solid #ccc;margin-top:12px}
+</style>
+</head>
+<body>
+<h1>Linework — tests</h1>
+<div id="sum">running…</div>
+<table id="out"></table>
+<iframe id="app"></iframe>
+<script>
+/* Loads linework.html into an iframe with an error trap injected first, then drives the app the way
+   a user would (buttons, typing, pointer drags) and checks the result. Needs to be served over http:
+   python -m http.server 8766 --directory Linework   →   http://localhost:8766/test.html
+   The page title ends as "PASS n/n" or "FAIL k/n" (CI reads it). */
+const KEY = 'linework-notepad.v1';
+const results = [];
+const check = (name, ok, info = '') => results.push({ name, ok: !!ok, info });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const frame = document.getElementById('app');
+
+let SRC;
+async function boot() {
+  if (!SRC) {
+    const html = await (await fetch('linework.html', { cache: 'no-store' })).text();
+    const trap = `<script>window.__errs=[];addEventListener('error',e=>__errs.push(e.message||String(e)));` +
+                 `addEventListener('unhandledrejection',e=>__errs.push('unhandled: '+e.reason));<\/script>`;
+    // linework.html has no <head> tag (it starts with <meta>), so put the trap right after the doctype
+    SRC = html.replace(/^(\s*<!doctype[^>]*>)?/i, m => m + trap);
+  }
+  await new Promise(res => { frame.onload = res; frame.srcdoc = SRC; });
+  await sleep(300);
+  return frame.contentWindow;
+}
+
+// The app keeps its code inside a closure, so everything is checked from outside, like a user would:
+// the DOM, buttons, keys, pointer drags, and the data it saves in localStorage.
+const saved = () => JSON.parse(localStorage.getItem(KEY) || 'null');
+async function run() {
+  localStorage.removeItem(KEY);              // start from the built-in sample notes
+  let W = await boot(), D = W.document, $ = s => D.querySelector(s);
+  const input = (el, v) => { el.value = v; el.dispatchEvent(new W.Event('input', { bubbles: true })); };
+  const key = (k, opt = {}) => D.body.dispatchEvent(new W.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opt }));
+  const flush = async () => { key('s', { ctrlKey: true }); await sleep(30); };   // Ctrl+S saves at once
+
+  // ---- 1. loads cleanly with the sample content
+  check('page loads without JavaScript errors', W.__errs.length === 0, W.__errs.join(' | '));
+  check('two sample notes are listed', D.querySelectorAll('#noteList .note-item').length === 2);
+  check('first note is open', $('#noteTitle').value === 'Charging cut-off logic', $('#noteTitle').value);
+  check('sample diagram is drawn (6 shapes, 5 links)', $('#stObjs').textContent === '6 shapes · 5 links', $('#stObjs').textContent);
+  check('sample shapes are on the canvas', $('#world').querySelectorAll('rect, path, ellipse, polygon').length >= 6);
+  check('word count is shown', parseInt($('#stWords').textContent) > 50, $('#stWords').textContent);
+
+  // ---- 2. notes: new, type, search
+  $('#bNew').click(); await sleep(50);
+  check('New adds a note to the list', D.querySelectorAll('#noteList .note-item').length === 3);
+  input($('#noteTitle'), 'Test note');
+  const ed = $('#ed');
+  ed.innerHTML = '<p>alpha beta gamma beta</p>'; ed.dispatchEvent(new W.Event('input', { bubbles: true }));
+  await sleep(50);
+  check('typing a title renames the note in the list', $('#noteList .note-item.on .ni-title')?.textContent === 'Test note');
+  check('typing text updates the word count', $('#stWords').textContent === '4 words', $('#stWords').textContent);
+  input($('#search'), 'cut-off');
+  check('search filters the list', D.querySelectorAll('#noteList .note-item').length === 1);
+  input($('#search'), '');
+
+  // ---- 3. find & replace
+  $('#bFind').click(); input($('#fFind'), 'beta');
+  check('find counts matches', $('#fCount').textContent === '2 found', $('#fCount').textContent);
+  $('#fRep').value = 'BETA'; $('#fRepAll').click(); await sleep(50);
+  check('replace all changes every match', /alpha BETA gamma BETA/.test(ed.innerText), ed.innerText);
+  $('#fClose').click();
+
+  // ---- 4. drawing: drag a rectangle on the canvas, then undo / redo
+  $('#tools [data-tool="rect"]').click();
+  check('the rectangle tool is selected', $('#tools [data-tool="rect"]').getAttribute('aria-pressed') === 'true');
+  const svg = $('#svg'), r = svg.getBoundingClientRect();
+  const pe = (type, x, y) => svg.dispatchEvent(new W.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true,
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + x, clientY: r.top + y }));
+  pe('pointerdown', 100, 100); pe('pointermove', 180, 140); pe('pointermove', 260, 180); pe('pointerup', 260, 180);
+  await sleep(50); await flush();
+  let its = saved()?.notes.find(n => n.title === 'Test note')?.items || [];
+  check('dragging with the rectangle tool draws a box', its.length === 1 && its[0].type === 'rect' && its[0].w > 50 && its[0].h > 30,
+        JSON.stringify(its.map(o => [o.type, o.w, o.h])));
+  check('status bar counts it', $('#stObjs').textContent === '1 shape · 0 links', $('#stObjs').textContent);
+  key('Escape');                              // back to the select tool, so keys reach the canvas shortcuts
+  key('z', { ctrlKey: true }); await sleep(20);
+  check('Ctrl+Z undoes it', $('#stObjs').textContent === '0 shapes · 0 links', $('#stObjs').textContent);
+  key('y', { ctrlKey: true }); await sleep(20);
+  check('Ctrl+Y redoes it', $('#stObjs').textContent === '1 shape · 0 links', $('#stObjs').textContent);
+
+  // ---- 5. SVG export (inside a frame the app copies the SVG to the clipboard instead of downloading)
+  Object.defineProperty(W.navigator, 'clipboard', { configurable: true, value: { writeText: async t => { W.__clip = t; } } });
+  $('#bSvg').click(); await sleep(50);
+  const svgOut = W.__clip || '';
+  const parsed = new DOMParser().parseFromString(svgOut, 'image/svg+xml');
+  check('SVG export is valid SVG with the box in it', svgOut.startsWith('<svg') && !parsed.querySelector('parsererror') && parsed.querySelectorAll('rect').length >= 2,
+        svgOut.slice(0, 80));
+  check('no JavaScript errors while editing', W.__errs.length === 0, W.__errs.join(' | '));
+
+  // ---- 6. theme
+  const themeBefore = D.documentElement.dataset.theme;
+  $('#bTheme').click();
+  check('theme toggle switches light/dark', !!D.documentElement.dataset.theme && D.documentElement.dataset.theme !== themeBefore);
+
+  // ---- 7. saved and restored after a reload
+  await flush();
+  W = await boot(); D = W.document;
+  const titles = [...D.querySelectorAll('#noteList .ni-title')].map(e => e.textContent);
+  check('notes survive a reload', titles.length === 3 && titles.includes('Test note'), titles.join(', '));
+  check('the open note and its drawing survive a reload', $('#noteTitle').value === 'Test note' && $('#stObjs').textContent === '1 shape · 0 links',
+        `${$('#noteTitle').value} / ${$('#stObjs').textContent}`);
+  check('the theme survives a reload', !!D.documentElement.dataset.theme);
+  check('no JavaScript errors after reload', W.__errs.length === 0, W.__errs.join(' | '));
+
+  localStorage.removeItem(KEY);              // leave no test data behind
+}
+
+run().catch(e => check('test run finished', false, e.stack || e.message)).finally(() => {
+  const out = document.getElementById('out'), pass = results.filter(r => r.ok).length;
+  out.innerHTML = results.map(r => `<tr><td class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'pass' : 'FAIL'}</td><td>${r.name}</td>` +
+    `<td>${r.ok ? '' : String(r.info).replace(/</g, '&lt;')}</td></tr>`).join('');
+  const all = results.length && pass === results.length;
+  document.getElementById('sum').textContent = `${pass} passed, ${results.length - pass} failed`;
+  document.title = all ? `PASS ${pass}/${results.length}` : `FAIL ${results.length - pass}/${results.length}`;
+});
+</script>
+</body>
+</html>
