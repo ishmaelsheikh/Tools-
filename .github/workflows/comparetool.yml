@@ -1,0 +1,21 @@
+name: CompareTool tests
+
+# Runs only when CompareTool (or this workflow) changes.
+on:
+  push:
+    paths: ['CompareTool/**', '.github/workflows/comparetool.yml']
+  pull_request:
+    paths: ['CompareTool/**', '.github/workflows/comparetool.yml']
+  workflow_dispatch:
+
+jobs:
+  git-bridge-and-page:
+    # Windows, because CompareTool-git.ps1 is a Windows PowerShell 5.1 script (as Git runs it).
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run CompareTool tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File CompareTool\tests\Test-CompareTool.ps1
