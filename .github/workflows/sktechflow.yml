@@ -1,0 +1,31 @@
+name: SktechFlow tests
+
+# Runs only when SktechFlow (or this workflow) changes.
+on:
+  push:
+    paths: ['SktechFlow/**', '.github/workflows/sktechflow.yml']
+  pull_request:
+    paths: ['SktechFlow/**', '.github/workflows/sktechflow.yml']
+  workflow_dispatch:
+
+jobs:
+  layout-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Serve the tool
+        run: |
+          python3 -m http.server 8765 --directory SktechFlow/diagram-tool &
+          for i in $(seq 1 20); do curl -sf http://localhost:8765/test.html >/dev/null && break; sleep 0.5; done
+
+      # test.html sets the page title to "PASS n/n" or "FAIL …" once every case has run.
+      - name: Run test.html in headless Chrome
+        run: |
+          google-chrome --headless=new --disable-gpu --no-sandbox \
+            --virtual-time-budget=30000 --dump-dom http://localhost:8765/test.html > out.html
+          title=$(grep -o '<title>[^<]*</title>' out.html | head -1)
+          echo "Result: $title"
+          echo "### SktechFlow layout tests: $title" >> "$GITHUB_STEP_SUMMARY"
+          echo "$title" | grep -q '<title>PASS'

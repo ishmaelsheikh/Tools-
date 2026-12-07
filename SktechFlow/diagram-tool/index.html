@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketchflow — text to diagrams</title>
+<style>
+  :root{--bg:#fafaf9;--panel:#fff;--line:#e7e5e4;--ink:#1c1917;--muted:#78716c;--accent:#4f46e5;--err:#dc2626;--ok:#16a34a}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:16px;margin:0 12px 0 0;letter-spacing:-.01em}
+  header h1 span{color:var(--accent)}
+  .spacer{flex:1}
+  select,button{font:inherit;font-size:13px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);cursor:pointer}
+  button:hover,select:hover{border-color:#a8a29e}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  main{display:grid;grid-template-columns:minmax(320px,440px) 1fr;height:calc(100% - 52px)}
+  .editor{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--panel);min-width:0}
+  .code{flex:1;display:flex;overflow:hidden;font:13px/20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .gutter{padding:12px 8px 12px 12px;text-align:right;color:#a8a29e;user-select:none;overflow:hidden;white-space:pre;min-width:44px}
+  .gutter .bad{color:#fff;background:var(--err);border-radius:3px;padding:0 3px}
+  textarea{flex:1;border:0;outline:0;resize:none;padding:12px 12px 12px 4px;font:inherit;color:var(--ink);background:transparent;white-space:pre;overflow:auto;tab-size:2}
+  .status{padding:8px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);min-height:36px}
+  .status.ok::before{content:"●";color:var(--ok);margin-right:6px}
+  .status.error{color:var(--err);background:#fef2f2}
+  .status .warn{display:block;color:#b45309;margin-top:2px}
+  details{border-top:1px solid var(--line);font-size:12.5px}
+  summary{padding:8px 14px;cursor:pointer;color:var(--muted)}
+  details pre{margin:0;padding:0 14px 12px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;color:#44403c;max-height:38vh;overflow:auto}
+  .stage{position:relative;overflow:hidden;cursor:grab;background-image:radial-gradient(#e7e5e4 1px,transparent 1px);background-size:18px 18px}
+  .stage.dragging{cursor:grabbing}
+  #canvas{position:absolute;left:0;top:0;transform-origin:0 0;transition:opacity .15s}
+  #canvas.stale{opacity:.35}
+  #canvas svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.06))}
+  .zoom{position:absolute;right:14px;bottom:14px;display:flex;gap:6px}
+  .zoom button{width:32px;padding:0}
+  .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+  .empty[hidden]{display:none}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sketch<span>flow</span></h1>
+  <select id="example" title="Load an example"></select>
+  <select id="theme" title="Diagram theme">
+    <option value="indigo">Indigo</option><option value="neutral">Neutral</option>
+    <option value="forest">Forest</option><option value="dark">Dark</option>
+  </select>
+  <div class="spacer"></div>
+  <button id="share" title="Copy a link that contains the diagram source">Copy link</button>
+  <button id="svg">Export SVG</button>
+  <button id="png" class="primary">Export PNG</button>
+</header>
+<main>
+  <section class="editor">
+    <div class="code"><div class="gutter" id="gutter"></div><textarea id="src" spellcheck="false" autocomplete="off"></textarea></div>
+    <div class="status" id="status"></div>
+    <details>
+      <summary>Syntax cheat sheet</summary>
+<pre>FLOWCHART                     first line:  flow TB | LR | BT | RL
+  A[Rectangle]  B(Rounded)  C([Stadium])  D{Decision}
+  E((Circle))   F{{Hexagon}} G[(Database)] H[[Subroutine]]
+  A -> B          arrow          A --> B   dashed arrow
+  A ==> B         thick arrow    A --- B   line, no arrow
+  A <-> B         both ends      A -.-> B  dotted arrow   A -.- B  dotted line
+  A ->|yes| B     edge label     A -> B : yes   A -- yes --> B   (same thing)
+  A -> B -> C     chains         A -> B, C   or   A -> B &amp; C    fan-out
+  "quoted [labels]"  and  Line one\nLine two  or  Line one&lt;br/&gt;Line two
+MERMAID           first line  flowchart TB  or  graph LR  reads Mermaid files:
+                  there  A --> B  is a solid arrow (as in Mermaid)
+  subgraph id [Title]           nodes first used inside belong to it
+    direction LR                own flow (if no links cross its border)
+    ...
+  end                           (subgraphs nest;  group Name { … } also works)
+  A -> id      id -> B          link to / from the subgraph's box
+  style A fill:#fde, stroke:#c00, color:#000
+  // comment
+
+SEQUENCE                      first line:  sequence
+  participant A as Alice        actor U as User
+  A -> B: solid    A --> B: dashed    A -x B: lost    A -> A: self
+  activate B  /  deactivate B   autonumber
+  note over A, B: text    note left of A: text    note right of B: text
+  loop | alt | opt | par | critical  label   ...  else label ...  end</pre>
+    </details>
+  </section>
+  <section class="stage" id="stage">
+    <div id="canvas"></div>
+    <div class="empty" id="empty" hidden>Start typing on the left…</div>
+    <div class="zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="fit" title="Fit to screen">⤢</button></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   0. Shared helpers: errors, text measurement, XML escaping
+   ===================================================================== */
+class DiagramError extends Error { constructor(msg, line){ super(msg); this.line = line; } }
+
+const FF = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const mctx = document.createElement('canvas').getContext('2d');
+/** Measure (possibly multi-line) text with the same font the SVG will use. */
+function measure(text, size = 14){
+  mctx.font = `${size}px ${FF}`;
+  const lines = String(text ?? '').split(/\\n|<br\s*\/?>/i);
+  const lh = Math.round(size * 1.35);
+  return { lines, lh, size, w: Math.max(0, ...lines.map(l => mctx.measureText(l).width)), h: lines.length * lh };
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f = n => Math.round(n * 10) / 10;
+const unquote = s => { s = s.trim(); return /^".*"$/.test(s) ? s.slice(1, -1) : s; };
+const stripComment = s => s.replace(/(^|\s)(\/\/|%%).*$/, '');
+/** <text> element, one <tspan> per line, vertically centred on cy. */
+function textEl(t, cx, cy, cls = '', anchor){
+  const y0 = cy - (t.lines.length - 1) * t.lh / 2;
+  const a = anchor ? ` style="text-anchor:${anchor}"` : '';
+  return `<text class="${cls}"${a}>` + t.lines.map((l, i) =>
+    `<tspan x="${f(cx)}" y="${f(y0 + i * t.lh)}">${esc(l)}</tspan>`).join('') + '</text>';
+}
+
+/* =====================================================================
+   1. PARSING  — text  ->  model
+   ===================================================================== */
+function parse(src){
+  const lines = src.split(/\r?\n/);
+  const first = lines.findIndex(l => stripComment(l).trim());
+  const head = first >= 0 ? stripComment(lines[first]).trim().toLowerCase() : '';
+  return head.startsWith('sequence') ? parseSequence(lines, first) : parseFlow(lines, first);
+}
+
+/* ---------- flowchart ---------- */
+const SHAPES = [ // longest openers first so "((" wins over "("
+  ['((', '))', 'circle'], ['([', '])', 'stadium'], ['[(', ')]', 'cylinder'], ['[[', ']]', 'subroutine'],
+  ['{{', '}}', 'hex'], ['[', ']', 'rect'], ['(', ')', 'round'], ['{', '}', 'diamond'],
+];
+/* Link operators. Order matters: longer / more specific forms first.
+   `-->` means "dashed" in Sketchflow's own dialect (first line `flow`), but "solid" in Mermaid's
+   (first line `flowchart` / `graph`) — the `mm` flag picks which. */
+const OPS = [
+  [/^<-\.+->/,   { arrow: 'both', style: 'dashed' }],
+  [/^<={2,}>/,   { arrow: 'both', style: 'thick' }],
+  [/^<-+>/,      { arrow: 'both', style: 'solid' }],
+  [/^-\.+->/,    { arrow: 'end',  style: 'dashed' }],
+  [/^-\.+-/,     { arrow: 'none', style: 'dashed' }],
+  [/^={2,}>/,    { arrow: 'end',  style: 'thick' }],
+  [/^={3,}/,     { arrow: 'none', style: 'thick' }],
+  [/^-{2,}[ox](?=\s)/, { arrow: 'end', style: 'solid' }],      // Mermaid circle / cross ends → plain arrow
+  [/^-{2,}>/,    mm => ({ arrow: 'end', style: mm ? 'solid' : 'dashed' })],
+  [/^-{3,}/,     { arrow: 'none', style: 'solid' }],
+  [/^->/,        { arrow: 'end',  style: 'solid' }],
+];
+/* Mermaid's inline label form:  A -- text --> B   A -. text .-> B   A == text ==> B */
+const INLINE_LABEL = /^(--|==|-\.)\s+(.+?)\s+(-{2,}>|-{3,}|={2,}>|={3,}|\.-*->|\.-+)(?=[\s"\p{L}\p{N}_]|$)/u;
+function matchOp(s, mm){
+  let m = INLINE_LABEL.exec(s);
+  if (m){
+    const [, open, text, close] = m, arrow = close.endsWith('>') ? 'end' : 'none';
+    const style = open === '==' ? 'thick' : open === '-.' ? 'dashed' : (mm || arrow === 'none') ? 'solid' : 'dashed';
+    return { len: m[0].length, props: { arrow, style }, label: unquote(text) };
+  }
+  for (const [re, p] of OPS) if ((m = re.exec(s))) return { len: m[0].length, props: typeof p === 'function' ? p(mm) : p, label: null };
+  return null;
+}
+/* Mermaid statements Sketchflow doesn't draw: accepted and skipped with a warning. */
+const IGNORED = /^(classDef|class|linkStyle|click|accTitle|accDescr)\b/i;
+const DIRS = { TB: 'TB', TD: 'TB', BT: 'BT', LR: 'LR', RL: 'RL' };
+
+function parseFlow(lines, first){
+  const g = { type: 'flow', dir: 'TB', nodes: new Map(), edges: [], groups: [], styles: {}, warnings: [] };
+  const stack = [], ids = new Map();
+  const openGroup = (id, label, kind, ln) => {
+    if (id && ids.has(id)) throw new DiagramError(`Subgraph id "${id}" is already used on line ${ids.get(id).line}`, ln);
+    const grp = { id, label, kind, line: ln, nodes: [], parent: stack.at(-1) ?? null, dir: null };
+    if (id) ids.set(id, grp);
+    g.groups.push(grp); stack.push(grp);
+  };
+  lines.forEach((raw, i) => {
+    const ln = i + 1, line = stripComment(raw).trim();
+    if (!line) return;
+    let m;
+    if (i === first && (m = line.match(/^(flow|flowchart|graph)\b\s*(\w+)?$/i))){
+      if (m[2] && !DIRS[m[2].toUpperCase()]) throw new DiagramError(`Unknown direction "${m[2]}" — use TB, LR, BT or RL`, ln);
+      if (m[2]) g.dir = DIRS[m[2].toUpperCase()];
+      g.mermaid = m[1].toLowerCase() !== 'flow';
+      return;
+    }
+    if ((m = line.match(IGNORED))){ g.warnings.push(`line ${ln}: "${m[1]}" is not supported yet and was skipped`); return; }
+    if ((m = line.match(/^direction\s+(\w+)$/i))){
+      if (!DIRS[m[1].toUpperCase()]) throw new DiagramError(`Unknown direction "${m[1]}"`, ln);
+      if (stack.length) stack.at(-1).dir = DIRS[m[1].toUpperCase()];   // inside a subgraph: its own flow
+      else g.dir = DIRS[m[1].toUpperCase()];
+      return;
+    }
+    // subgraph id [Title]  |  subgraph id["Title"]  |  subgraph "Title"  |  subgraph Title words
+    if ((m = line.match(/^subgraph\s+(.+)$/i))){
+      const rest = m[1].trim(); let mm;
+      if ((mm = rest.match(/^([\p{L}\p{N}_]+)\s*\[\s*(.*?)\s*\]$/u))) openGroup(mm[1], unquote(mm[2]) || mm[1], 'subgraph', ln);
+      else if (/^[\p{L}\p{N}_]+$/u.test(rest)) openGroup(rest, rest, 'subgraph', ln);
+      else openGroup(null, unquote(rest), 'subgraph', ln);
+      return;
+    }
+    if (/^end$/i.test(line) && stack.length){
+      if (stack.at(-1).kind !== 'subgraph') throw new DiagramError(`Group "${stack.at(-1).label}" is closed with "}", not "end"`, ln);
+      stack.pop(); return;
+    }
+    if ((m = line.match(/^group\s+(.+?)\s*\{$/i))){
+      const label = unquote(m[1]);
+      openGroup(/^[\p{L}\p{N}_]+$/u.test(label) ? label : null, label, 'group', ln); return;
+    }
+    if (line === '}'){
+      if (!stack.length) throw new DiagramError(`"}" without a matching "group … {"`, ln);
+      if (stack.at(-1).kind !== 'group') throw new DiagramError(`Subgraph "${stack.at(-1).label}" is closed with "end", not "}"`, ln);
+      stack.pop(); return;
+    }
+    if ((m = line.match(/^style\s+([\p{L}\p{N}_,\s]+?)\s+(\w[\w-]*\s*:.+)$/iu))){
+      const props = {};
+      for (const kv of m[2].split(/,(?![^(]*\))/)){
+        const [k, ...v] = kv.split(':');
+        if (!v.length) throw new DiagramError(`Bad style "${kv.trim()}" — expected name:value`, ln);
+        props[k.trim()] = v.join(':').trim();
+      }
+      m[1].split(',').map(s => s.trim()).filter(Boolean).forEach(id => g.styles[id] = { ...g.styles[id], ...props });
+      return;
+    }
+    parseStatement(line, ln, g, stack.at(-1) ?? null);
+  });
+  if (stack.length){ const G = stack.at(-1);
+    throw new DiagramError(`${G.kind === 'group' ? 'Group' : 'Subgraph'} "${G.label}" (line ${G.line}) is missing its closing "${G.kind === 'group' ? '}' : 'end'}"`, lines.length); }
+  // A link may name a subgraph instead of a node: it then connects to the subgraph's box.
+  for (const [id, G] of ids){
+    const n = g.nodes.get(id);
+    if (n){
+      if (n.shaped) throw new DiagramError(`"${id}" is both a node and a subgraph — rename one of them`, n.line);
+      g.nodes.delete(id); if (n.group) n.group.nodes = n.group.nodes.filter(x => x !== n);
+    }
+  }
+  const within = (H, G) => { for (let c = H; c; c = c.parent) if (c === G) return true; return false; };
+  for (const e of g.edges){
+    e.fromG = ids.get(e.from) || null; e.toG = ids.get(e.to) || null;
+    for (const [end, G] of [[e.from, e.fromG], [e.to, e.toG]]){
+      if (!G) continue;
+      const other = end === e.from ? e.to : e.from, on = g.nodes.get(other), og = ids.get(other);
+      if ((on && within(on.group, G)) || (og && og !== G && within(og, G)))
+        throw new DiagramError(`"${other}" is inside subgraph "${G.label}", so it can't link to the subgraph itself`, e.line);
+      if (og === G) throw new DiagramError(`Subgraph "${G.label}" can't link to itself`, e.line);
+    }
+  }
+  return g;
+}
+
+/** A tiny hand-written scanner: nodeList (op [|label|] nodeList)* [: label] */
+function parseStatement(line, ln, g, grp){
+  let pos = 0;
+  const err = msg => { throw new DiagramError(msg, ln); };
+  const ws = () => { while (pos < line.length && /\s/.test(line[pos])) pos++; };
+
+  function node(){
+    ws();
+    const m = /^[\p{L}\p{N}_]+/u.exec(line.slice(pos));
+    if (!m) err(pos >= line.length ? 'Expected a node after the arrow' : `Expected a node id at "${line.slice(pos, pos + 12)}"`);
+    const id = m[0]; pos += id.length;
+    let shape = null, label = null;
+    // Mermaid allows a space between the id and its shape:  IFD [("label")]
+    const gap = /^\s*/.exec(line.slice(pos))[0].length;
+    if (gap && SHAPES.some(([open]) => line.startsWith(open, pos + gap))) pos += gap;
+    for (const [open, close, s] of SHAPES){
+      if (!line.startsWith(open, pos)) continue;
+      const start = pos + open.length; let end;
+      if (line[start] === '"'){
+        const q = line.indexOf('"', start + 1);
+        if (q < 0) err(`Unclosed quote in node "${id}"`);
+        label = line.slice(start + 1, q); end = line.indexOf(close, q + 1);
+      } else { end = line.indexOf(close, start); label = line.slice(start, end).trim(); }
+      if (end < 0) err(`Node "${id}" is missing its closing "${close}"`);
+      pos = end + close.length; shape = s; break;
+    }
+    const cls = /^:::[\w-]+/.exec(line.slice(pos));               // Mermaid  A:::className  — skipped
+    if (cls) pos += cls[0].length;
+    let n = g.nodes.get(id);
+    if (!n){ n = { id, label: id, shape: 'rect', group: grp, line: ln }; g.nodes.set(id, n); grp?.nodes.push(n); }
+    if (shape){
+      const lbl = label || id;
+      if (n.shaped && (n.label !== lbl || n.shape !== shape))
+        g.warnings.push(`line ${ln}: "${id}" was already defined on line ${n.line} as "${n.label}" — now relabelled "${lbl}"`);
+      n.shape = shape; n.label = lbl; if (!n.shaped) n.line = ln; n.shaped = true;
+    }
+    return id;
+  }
+  function nodeList(){
+    const ids = [node()]; ws();
+    while (line[pos] === ',' || line[pos] === '&'){ pos++; ids.push(node()); ws(); }
+    return ids;
+  }
+
+  let left = nodeList(), last = [];
+  for (;;){
+    ws();
+    if (pos >= line.length) break;
+    if (line[pos] === ':'){
+      if (!last.length) err('An edge label needs an edge, e.g.  A -> B : label');
+      last.forEach(e => e.label = line.slice(pos + 1).trim()); break;
+    }
+    const op = matchOp(line.slice(pos), g.mermaid);
+    if (!op) err(`Unexpected "${line.slice(pos, pos + 12)}" — expected a link like -> --> -.-> ==> or ---`);
+    pos += op.len; ws();
+    let label = op.label ?? '';
+    if (line[pos] === '|'){
+      const end = line.indexOf('|', pos + 1);
+      if (end < 0) err('Edge label is missing its closing "|"');
+      label = unquote(line.slice(pos + 1, end)); pos = end + 1;
+    }
+    const right = nodeList();
+    last = [];
+    for (const a of left) for (const b of right){
+      const e = { from: a, to: b, label, line: ln, ...op.props }; g.edges.push(e); last.push(e);
+    }
+    left = right;
+  }
+}
+
+/* ---------- sequence ---------- */
+function parseSequence(lines, first){
+  const s = { type: 'seq', parts: [], map: new Map(), items: [], autonumber: false };
+  const part = (id, kind, label) => {
+    let p = s.map.get(id);
+    if (!p){ p = { id, label: id, kind: 'box', i: s.parts.length }; s.map.set(id, p); s.parts.push(p); }
+    if (kind) p.kind = kind;
+    if (label) p.label = unquote(label);
+    return p;
+  };
+  const open = [];
+  lines.forEach((raw, i) => {
+    if (i <= first) return;
+    const ln = i + 1, line = stripComment(raw).trim();
+    if (!line) return;
+    let m;
+    if (/^autonumber$/i.test(line)){ s.autonumber = true; return; }
+    if ((m = line.match(/^(participant|actor)\s+([\p{L}\p{N}_]+)(?:\s+as\s+(.+))?$/iu))){
+      part(m[2], m[1].toLowerCase() === 'actor' ? 'actor' : 'box', m[3]); return;
+    }
+    if ((m = line.match(/^note\s+(left of|right of|over)\s+([\p{L}\p{N}_]+)(?:\s*,\s*([\p{L}\p{N}_]+))?\s*:\s*(.*)$/iu))){
+      s.items.push({ kind: 'note', pos: m[1].toLowerCase(), a: part(m[2]), b: m[3] ? part(m[3]) : null, text: m[4] }); return;
+    }
+    if ((m = line.match(/^(loop|alt|opt|par|critical)\b\s*(.*)$/i))){
+      const it = { kind: 'frame', type: m[1].toLowerCase(), label: m[2] }; s.items.push(it); open.push(ln); return;
+    }
+    if ((m = line.match(/^(else|and)\b\s*(.*)$/i))){
+      if (!open.length) throw new DiagramError(`"${m[1]}" outside of an alt/par block`, ln);
+      s.items.push({ kind: 'else', label: m[2] }); return;
+    }
+    if (/^end$/i.test(line)){
+      if (!open.length) throw new DiagramError('"end" without a matching loop/alt/opt block', ln);
+      open.pop(); s.items.push({ kind: 'end' }); return;
+    }
+    if ((m = line.match(/^(activate|deactivate)\s+([\p{L}\p{N}_]+)$/iu))){
+      s.items.push({ kind: 'act', on: m[1].toLowerCase() === 'activate', p: part(m[2]) }); return;
+    }
+    if ((m = line.match(/^([\p{L}\p{N}_]+)\s*(-->|->|-x)\s*([\p{L}\p{N}_]+)\s*(?::\s*(.*))?$/u))){
+      s.items.push({ kind: 'msg', a: part(m[1]), b: part(m[3]), op: m[2], label: m[4] ?? '' }); return;
+    }
+    throw new DiagramError(`Can't read "${line.slice(0, 40)}" — expected e.g.  Alice -> Bob: hello`, ln);
+  });
+  if (open.length) throw new DiagramError('Block is missing its "end"', open.at(-1));
+  return s;
+}
+
+/* =====================================================================
+   2. LAYOUT — flowchart: Sugiyama layered layout
+      (a) break cycles  (b) assign ranks  (c) insert dummy nodes
+      (d) minimise crossings  (e) assign coordinates  (f) route edges
+   ===================================================================== */
+function sizeNode(n){
+  const t = measure(n.label); n.t = t;
+  let w, h;
+  switch (n.shape){
+    case 'diamond':    w = t.w * 1.5 + 36; h = t.h * 2.2 + 24; break;
+    case 'circle':     w = h = Math.max(t.w, t.h) + 32; break;
+    case 'hex':        w = t.w + 56; h = t.h + 22; break;
+    case 'cylinder':   w = t.w + 36; h = t.h + 38; break;
+    case 'stadium':    w = t.w + t.h + 32; h = t.h + 20; break;
+    case 'subroutine': w = t.w + 52; h = t.h + 20; break;
+    default:           w = t.w + 32; h = t.h + 20;
+  }
+  n.w = n.shape === 'circle' ? w : Math.max(w, 64); n.h = h;
+}
+
+/* ---------- subgraphs ----------
+   A subgraph whose links all stay inside it (links to the subgraph itself are fine) is laid out on its
+   own, recursively and in its own `direction`, and then placed in the parent as ONE solid block node.
+   That's why links to such a subgraph land neatly on its wall. A subgraph with links crossing its
+   border stays part of the parent layout (as a group with straight walls); a link naming it is
+   attached to a member node and clipped where it meets the box. */
+function layoutFlow(g){
+  const P = 14, M = 24;
+  g.warnings ??= [];
+  const within = (H, G) => { for (let c = H; c; c = c.parent) if (c === G) return true; return false; };
+  const nodeOf = id => g.nodes.get(id);
+  const inside = (e, end, G) => {               // is this end of the link inside G (G itself counts as outside)?
+    const H = end === 'from' ? e.fromG : e.toG;
+    return H ? H !== G && within(H, G) : within(nodeOf(e[end]).group, G);
+  };
+  const allNodes = [...g.nodes.values()];
+  const collapsed = [];
+  for (const G of g.groups){
+    if (collapsed.some(C => within(G, C))) continue;            // handled inside that block's own layout
+    const self = allNodes.some(n => within(n.group, G)) && g.edges.every(e => inside(e, 'from', G) === inside(e, 'to', G));
+    if (self) collapsed.push(G);
+    else if (G.dir && G.dir !== g.dir) g.warnings.push(`subgraph "${G.label}": direction ${G.dir} ignored because links cross its border`);
+  }
+  const inColl = grp => collapsed.find(C => within(grp, C));
+
+  // 1. lay out every self-contained subgraph on its own
+  const blocks = new Map();
+  for (const C of collapsed){
+    const subNodes = new Map([...g.nodes].filter(([, n]) => within(n.group, C)));
+    const subGroups = g.groups.filter(H => H !== C && within(H, C));
+    const subEdges = g.edges.filter(e => inside(e, 'from', C) && inside(e, 'to', C));
+    const saved = [];                           // C becomes the "root" of the sub-layout for a moment
+    subGroups.forEach(H => { if (H.parent === C){ saved.push([H, 'parent']); H.parent = null; } });
+    subNodes.forEach(n => { if (n.group === C){ saved.push([n, 'group']); n.group = null; } });
+    let SL;
+    try { SL = layoutFlow({ type: 'flow', dir: C.dir || g.dir, nodes: subNodes, edges: subEdges, groups: subGroups, styles: g.styles, warnings: g.warnings }); }
+    finally { saved.forEach(([o, k]) => o[k] = C); }
+    C.t = measure(C.label, 12); C.hdr = C.t.h + 8;
+    const [vx, vy, vw, vh] = SL.vb, cw = vw - 2 * M, ch = vh - 2 * M;
+    blocks.set(C, { id: '\u0001' + g.groups.indexOf(C), label: '', shape: 'block', block: C, group: C.parent,
+      w: Math.max(cw + 2 * P, C.t.w + 2 * P + 12), h: ch + 2 * P + C.hdr, sub: SL, cx0: vx + M, cy0: vy + M, cw });
+  }
+
+  // 2. the working model for this level
+  const wNodes = new Map([...g.nodes].filter(([, n]) => !inColl(n.group)));
+  blocks.forEach(b => wNodes.set(b.id, b));
+  const wGroups = g.groups.filter(G => !inColl(G));
+  const rep = (H, end) => {                     // member node a link to/from subgraph H attaches to
+    const mem = [...wNodes.values()].filter(n => within(n.group, H));
+    if (!mem.length) throw new DiagramError(`Subgraph "${H.label}" is empty, so nothing can link to it`, H.line);
+    const ids = new Set(mem.map(n => n.id));
+    const free = mem.find(n => !g.edges.some(e => (end === 'to' ? e.to === n.id && ids.has(e.from) : e.from === n.id && ids.has(e.to))));
+    return (free || mem[0]).id;
+  };
+  const wEdges = [];
+  for (const e of g.edges){
+    const ends = ['from', 'to'].map(end => {
+      const H = end === 'from' ? e.fromG : e.toG;
+      if (H){ const C = inColl(H); return C === H ? { id: blocks.get(H).id } : C ? null : { id: rep(H, end), clip: H }; }
+      return inColl(nodeOf(e[end]).group) ? null : { id: e[end] };
+    });
+    if (!ends[0] || !ends[1]) continue;         // a link inside a block: its own layout drew it
+    wEdges.push({ ...e, from: ends[0].id, to: ends[1].id, orig: e, clipFrom: ends[0].clip, clipTo: ends[1].clip });
+  }
+
+  const L = layoutCore({ ...g, nodes: wNodes, edges: wEdges, groups: wGroups });
+
+  // 3. drop each block's contents into place
+  const nodes = L.nodes.filter(n => n.shape !== 'block'), edges = [...L.edges], loops = [...L.loops];
+  let crossings = L.crossings;
+  blocks.forEach((b, C) => {
+    C.box = { x0: b.x - b.w / 2, y0: b.y - b.h / 2, x1: b.x + b.w / 2, y1: b.y + b.h / 2 };
+    const dx = C.box.x0 + (b.w - b.cw) / 2 - b.cx0, dy = C.box.y0 + C.hdr + P - b.cy0;
+    const mv = p => { p[0] += dx; p[1] += dy; };
+    b.sub.nodes.forEach(n => { n.x += dx; n.y += dy; });
+    [...b.sub.edges, ...b.sub.loops].forEach(R => { R.pts.forEach(mv); if (R.label){ R.label.x += dx; R.label.y += dy; } });
+    g.groups.forEach(H => { if (H !== C && within(H, C) && H.box){ H.box.x0 += dx; H.box.x1 += dx; H.box.y0 += dy; H.box.y1 += dy; } });
+    nodes.push(...b.sub.nodes); edges.push(...b.sub.edges); loops.push(...b.sub.loops); crossings += b.sub.crossings;
+  });
+
+  // 4. links naming a subgraph that stayed open: cut them where they meet its box
+  const inBox = (b, [x, y]) => x > b.x0 + 0.5 && x < b.x1 - 0.5 && y > b.y0 + 0.5 && y < b.y1 - 0.5;
+  const cross = (b, p, q) => p[0] === q[0]
+    ? [p[0], q[1] > p[1] ? (p[1] < b.y0 ? b.y0 : b.y1) : (p[1] > b.y1 ? b.y1 : b.y0)]
+    : [q[0] > p[0] ? (p[0] < b.x0 ? b.x0 : b.x1) : (p[0] > b.x1 ? b.x1 : b.x0), p[1]];
+  for (const R of L.edges){
+    const e = R.e;                               // the routed copy: pts run from e.from to e.to
+    if (e.clipTo?.box){ const b = e.clipTo.box; let j = R.pts.length - 1; while (j > 0 && inBox(b, R.pts[j - 1])) j--;
+      if (j > 0) R.pts = [...R.pts.slice(0, j), cross(b, R.pts[j - 1], R.pts[j])]; }
+    if (e.clipFrom?.box){ const b = e.clipFrom.box; let j = 0; while (j < R.pts.length - 1 && inBox(b, R.pts[j + 1])) j++;
+      if (j < R.pts.length - 1) R.pts = [cross(b, R.pts[j + 1], R.pts[j]), ...R.pts.slice(j + 1)]; }
+  }
+  for (const R of [...L.edges, ...L.loops]) R.e = R.e.orig || R.e;
+  for (const R of [...edges, ...loops]) R.d = orthoPath(R.pts);   // rebuild every path (block contents moved)
+  return { vb: L.vb, nodes, edges, loops, crossings };
+}
+
+/** One level of layered layout (Sugiyama + orthogonal routing). Blocks are ordinary nodes here. */
+function layoutCore(g){
+  const horiz = g.dir === 'LR' || g.dir === 'RL';
+  const nodes = [...g.nodes.values()];
+  nodes.forEach(n => n.shape === 'block' || sizeNode(n));
+  const loops = g.edges.filter(e => e.from === e.to), edges = g.edges.filter(e => e.from !== e.to);
+
+  // (a) Cycle removal: DFS; an edge pointing at a node still on the stack is a back edge -> reverse it.
+  const out = new Map(nodes.map(n => [n.id, []]));
+  edges.forEach(e => out.get(e.from).push(e));
+  const state = new Map();
+  const dfs = v => { state.set(v, 1); for (const e of out.get(v)){ const s = state.get(e.to); if (s === 1) e.rev = true; else if (!s) dfs(e.to); } state.set(v, 2); };
+  nodes.forEach(n => state.get(n.id) || dfs(n.id));
+  const src = e => e.rev ? e.to : e.from, dst = e => e.rev ? e.from : e.to;
+
+  // (b) Ranking: longest path from the sources, then pull lone sources down next to their children.
+  const indeg = new Map(nodes.map(n => [n.id, 0])), succ = new Map(nodes.map(n => [n.id, []]));
+  edges.forEach(e => { indeg.set(dst(e), indeg.get(dst(e)) + 1); succ.get(src(e)).push(dst(e)); });
+  const rank = new Map(nodes.map(n => [n.id, 0])), deg = new Map(indeg), topo = [];
+  const queue = nodes.filter(n => !indeg.get(n.id)).map(n => n.id);
+  while (queue.length){
+    const v = queue.shift(); topo.push(v);
+    for (const w of succ.get(v)){ rank.set(w, Math.max(rank.get(w), rank.get(v) + 1)); deg.set(w, deg.get(w) - 1); if (!deg.get(w)) queue.push(w); }
+  }
+  for (const v of topo) if (!indeg.get(v) && succ.get(v).length) rank.set(v, Math.min(...succ.get(v).map(w => rank.get(w))) - 1);
+
+  // (c) Ranks are doubled so EVERY edge gets at least one dummy node in the middle;
+  //     that dummy carries the edge label, which then takes part in the layout and never overlaps nodes.
+  const maxL = Math.max(0, ...rank.values()) * 2;
+  const layers = Array.from({ length: maxL + 1 }, () => []);
+  const V = o => Object.assign(o, { up: [], down: [] });
+  const vmap = new Map();
+  // a self-loop widens its node's footprint (symmetrically) so neighbours keep clear of it
+  const loopPad = new Map();
+  loops.forEach(e => { const t = e.label ? measure(e.label, 13) : { w: 0, h: 0 };
+    loopPad.set(e.from, Math.max(loopPad.get(e.from) || 0, 2 * (36 + (horiz ? t.h + 8 : t.w + 16)))); });
+  nodes.forEach(n => vmap.set(n.id, V({ real: true, n, grp: n.group, so: (horiz ? n.h : n.w) + (loopPad.get(n.id) || 0), sr: horiz ? n.w : n.h, layer: rank.get(n.id) * 2 })));
+
+  // Group helpers. Every layout node knows its innermost group; a dummy on an edge belongs to the
+  // lowest common ancestor of its endpoints' groups, so an edge leaving a group runs *outside* it.
+  const ancestors = G => { const a = []; for (let c = G; c; c = c.parent) a.unshift(c); return a; };
+  const lca = (A, B) => { const s = new Set(ancestors(A)); for (let c = B; c; c = c.parent) if (s.has(c)) return c; return null; };
+  const P = 14;                                      // group padding
+  g.groups.forEach(G => { G.t = measure(G.label, 12); G.hdr = G.t.h + 8; });
+
+  const chains = edges.map(e => {
+    const a = vmap.get(src(e)), b = vmap.get(dst(e));
+    const lab = e.label ? measure(e.label, 13) : null, mid = (a.layer + b.layer) >> 1;
+    const chain = [a], eg = lca(a.grp, b.grp);
+    for (let l = a.layer + 1; l < b.layer; l++){
+      const isLab = lab && l === mid;
+      chain.push(V({ real: false, layer: l, grp: eg,
+        so: isLab ? (horiz ? lab.h + 8 : lab.w + 14) : 6,
+        sr: 0, label: isLab ? lab : null }));
+    }
+    chain.push(b);
+    for (let i = 0; i < chain.length - 1; i++){ chain[i].down.push(chain[i + 1]); chain[i + 1].up.push(chain[i]); }
+    return { e, chain };
+  });
+
+  // (d) Crossing minimisation: DFS initial order, then barycenter sweeps + adjacent-swap "transpose".
+  const seen = new Set();
+  const visit = v => { if (seen.has(v)) return; seen.add(v); layers[v.layer].push(v); v.down.forEach(visit); };
+  const all = [...vmap.values()];
+  all.filter(v => !v.up.length).forEach(visit); all.forEach(visit);
+  const reindex = L => L.forEach((v, i) => v.idx = i);
+
+  // Group extents: the layers each group's real members occupy (nested members included).
+  const span = new Map();
+  for (const L of layers) for (const v of L) if (v.real) for (const G of ancestors(v.grp)){
+    const s = span.get(G) || { rlo: Infinity, rhi: -Infinity, members: [], lb: [], rb: [] };
+    s.rlo = Math.min(s.rlo, v.layer); s.rhi = Math.max(s.rhi, v.layer); s.members.push(v);
+    span.set(G, s);
+  }
+  // Border nodes: on every layer a group spans, an invisible left (lb) and right (rb) marker.
+  // Lined up across layers they become the group's straight walls; outsiders stay outside them.
+  span.forEach((s, G) => {
+    G.span = s;
+    for (let l = s.rlo; l <= s.rhi; l++){
+      const lb = V({ real: false, border: 'L', G, grp: G, layer: l, so: 0, sr: 0 });
+      const rb = V({ real: false, border: 'R', G, grp: G, layer: l, so: 0, sr: 0 });
+      layers[l].push(lb, rb); s.lb.push(lb); s.rb.push(rb);
+    }
+  });
+
+  // Cluster sort: order a layer by key, keeping each group contiguous (recursively), with its
+  // borders at both ends. Sibling groups always follow ONE global order (gkey), so a group can
+  // never be left of another on one layer and right of it on the next.
+  const childUnder = (G, parent) => { if (!G || G === parent) return null; let c = G; while (c && c.parent !== parent) c = c.parent; return c; };
+  const clusterSort = (L, key) => {
+    const k = v => v.border === 'L' ? -Infinity : v.border === 'R' ? Infinity : key(v);
+    const rec = (items, parent) => {
+      const blocks = [], byG = new Map();
+      for (const v of items){
+        const c = childUnder(v.grp, parent);
+        if (!c){ blocks.push({ k: k(v), items: [v], leaf: true }); continue; }
+        let b = byG.get(c); if (!b){ b = { g: c, items: [] }; byG.set(c, b); blocks.push(b); }
+        b.items.push(v);
+      }
+      blocks.forEach(b => { if (b.leaf) return;
+        const inner = b.items.filter(v => !v.border);
+        b.k = (inner.length ? inner : b.items).reduce((s, v) => s + (v.border ? v.idx : key(v)), 0) / (inner.length || b.items.length); });
+      blocks.sort((a, b) => a.k - b.k);
+      const slots = blocks.map((b, i) => b.leaf ? -1 : i).filter(i => i >= 0);
+      const gs = slots.map(i => blocks[i]).sort((a, b) => a.g.gkey - b.g.gkey);
+      slots.forEach((i, j) => blocks[i] = gs[j]);
+      return blocks.flatMap(b => b.leaf ? b.items : rec(b.items, b.g));
+    };
+    const out = rec(L, null); L.splice(0, L.length, ...out); reindex(L);
+  };
+  // gkey: a group's average relative position over all the layers it spans.
+  const groupKeys = () => span.forEach((s, G) => {
+    G.gkey = s.members.reduce((t, v) => t + (v.idx + 0.5) / layers[v.layer].length, 0) / s.members.length; });
+  layers.forEach(reindex); groupKeys();
+  layers.forEach(L => clusterSort(L, v => v.idx));
+  const crossings = () => {
+    let c = 0;
+    for (const L of layers){
+      const segs = []; for (const v of L) for (const w of v.down) segs.push([v.idx, w.idx]);
+      for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++)
+        if ((segs[i][0] - segs[j][0]) * (segs[i][1] - segs[j][1]) < 0) c++;
+    }
+    return c;
+  };
+  const sortBy = (L, dir) => {
+    const bc = new Map(L.map(v => [v, v[dir].length ? v[dir].reduce((s, w) => s + w.idx, 0) / v[dir].length : v.idx]));
+    clusterSort(L, v => bc.get(v));
+  };
+  const pairX = (x, y) => { let c = 0; for (const d of ['up', 'down']) for (const a of x[d]) for (const b of y[d]) if (a.idx > b.idx) c++; return c; };
+  const transpose = () => {
+    for (let pass = 0; pass < 4; pass++){
+      let improved = false;
+      for (const L of layers) for (let i = 0; i < L.length - 1; i++){
+        const u = L[i], v = L[i + 1];
+        if (u.grp !== v.grp || u.border || v.border) continue;   // never break a group apart
+        if (pairX(v, u) < pairX(u, v)){ L[i] = v; L[i + 1] = u; v.idx = i; u.idx = i + 1; improved = true; }
+      }
+      if (!improved) break;
+    }
+  };
+  transpose();
+  let best = crossings(), bestOrder = layers.map(L => L.slice());
+  for (let it = 0; it < 24 && best > 0; it++){
+    groupKeys();
+    if (it % 2 === 0) for (let l = 1; l < layers.length; l++) sortBy(layers[l], 'up');
+    else for (let l = layers.length - 2; l >= 0; l--) sortBy(layers[l], 'down');
+    transpose();
+    const c = crossings();
+    if (c < best){ best = c; bestOrder = layers.map(L => L.slice()); }
+  }
+  bestOrder.forEach((L, l) => { layers[l] = L; reindex(L); });
+
+  // (e) Coordinates along the "order" axis. Each node wants to sit at the mean of its neighbours;
+  //     a left-to-right pass and a right-to-left pass each produce an overlap-free placement,
+  //     and averaging two feasible placements is still feasible -> balanced and overlap-free.
+  const gap = (a, b) => a.real && b.real ? 40 : a.real || b.real ? 22 : 12;
+  // Group padding lives between a border and the group's contents; the screen-top side also holds the title.
+  const ordStart = G => horiz ? P + G.hdr : P;
+  const inside = (v, G) => ancestors(v.grp).includes(G);
+  const sepGap = (a, b) => {
+    if (a.border === 'L' && inside(b, a.G))                         // left wall -> content
+      return ordStart(a.G) + (!horiz && a.layer === (g.dir === 'BT' ? a.G.span.rhi : a.G.span.rlo) ? a.G.t.w + 12 : 0);
+    if (b.border === 'R' && inside(a, b.G)) return P;               // content -> right wall
+    if (a.border || b.border) return 10;                            // wall -> outside world
+    return gap(a, b);
+  };
+  const sep = (a, b) => (a.so + b.so) / 2 + sepGap(a, b);
+  layers.forEach(L => { let x = 0; L.forEach((v, i) => { if (i) x += sep(L[i - 1], v); v.x = x; }); const m = L.length ? x / 2 : 0; L.forEach(v => v.x -= m); });
+  const mean = a => a.reduce((s, v) => s + v.x, 0) / a.length;
+  const place = (L, dirs) => {
+    const k = L.length; if (!k) return;
+    const des = L.map(v => {
+      if (v.border) return mean(v.border === 'L' ? v.G.span.lb : v.G.span.rb);   // walls want to line up
+      const nb = dirs.flatMap(d => v[d]); return nb.length ? nb.reduce((s, w) => s + w.x, 0) / nb.length : v.x; });
+    const p = [], q = [];
+    for (let i = 0; i < k; i++) p[i] = i ? Math.max(des[i], p[i - 1] + sep(L[i - 1], L[i])) : des[i];
+    for (let i = k - 1; i >= 0; i--) q[i] = i < k - 1 ? Math.min(des[i], q[i + 1] - sep(L[i], L[i + 1])) : des[i];
+    L.forEach((v, i) => v.x = (p[i] + q[i]) / 2);
+  };
+  for (let it = 0; it < 8; it++){
+    for (let l = 1; l < layers.length; l++) place(layers[l], ['up']);
+    for (let l = layers.length - 2; l >= 0; l--) place(layers[l], ['down']);
+  }
+  for (let it = 0; it < 4; it++) layers.forEach(L => place(L, ['up', 'down']));
+  // Legalise: every group's walls must be perfectly straight. Only ever move nodes rightwards
+  // (walls to the right-most of their kind, then re-pack) until nothing changes.
+  for (let it = 0; it < 200 && span.size; it++){
+    let moved = false;
+    const wall = new Map(); span.forEach((s, G) => wall.set(G, { L: Math.max(...s.lb.map(v => v.x)), R: Math.max(...s.rb.map(v => v.x)) }));
+    for (const L of layers) L.forEach((v, i) => {
+      let x = v.x;
+      if (v.border) x = Math.max(x, wall.get(v.G)[v.border]);
+      if (v.border === 'R' && !horiz) x = Math.max(x, wall.get(v.G).L + v.G.t.w + 24);   // room for the title
+      if (i) x = Math.max(x, L[i - 1].x + sep(L[i - 1], v));
+      if (x > v.x + 0.01){ v.x = x; moved = true; }
+    });
+    if (!moved) break;
+  }
+  span.forEach((s, G) => { G.wallL = s.lb[0].x; G.wallR = s.rb[0].x; });
+
+  // (f) ORTHOGONAL ROUTING
+  // Everything below works in abstract coordinates: x = order axis, r = rank axis (flow direction).
+  // Even layers hold nodes; the gap between two even layers is a routing CHANNEL where edges make
+  // their one horizontal jog. Channels get as many tracks as they need, so the gap grows to fit.
+
+  // Ports: an edge leaves a node from the side facing downstream and enters from the side facing
+  // upstream, perpendicular to that side. Several edges on one side are spread out, sorted by
+  // where they are heading so they don't cross each other right at the node.
+  const halfExt = (n, u) => {            // node's half-extent along the rank axis at order offset u
+    const hw = n.w / 2, hh = n.h / 2, a = Math.abs(u);
+    if (n.shape === 'circle') return Math.sqrt(Math.max(0, hw * hw - u * u));
+    if (n.shape === 'diamond') return horiz ? hw * (1 - a / hh) : hh * (1 - a / hw);
+    if (!horiz && n.shape === 'cylinder') return hh - 8 + 8 * Math.sqrt(Math.max(0, 1 - (u / hw) ** 2));
+    if (horiz && n.shape === 'stadium') return hw - hh + Math.sqrt(Math.max(0, hh * hh - u * u));
+    if (horiz && n.shape === 'hex') return hw - Math.min(18, hh) * a / hh;
+    // rectangles: follow the rounded corner if the port sits on it
+    const rx = { round: 14, stadium: hh, rect: 5, subroutine: 3, block: 10 }[n.shape] ?? 0;
+    const side = horiz ? hh : hw, ext = horiz ? hw : hh, k = a - (side - rx);
+    return k > 0 ? ext - rx + Math.sqrt(Math.max(0, rx * rx - k * k)) : ext;
+  };
+  const usable = n => {                  // how much of the side ports may use (the outline is exact everywhere)
+    const s = n.shape, w = horiz ? n.h : n.w;
+    if (s === 'diamond') return w * 0.45;
+    if (s === 'circle') return w * 0.7;
+    if (!horiz && s === 'hex') return w - 2 * Math.min(18, n.h / 2) - 8;
+    return w * 0.8;
+  };
+  const spread = (v, list, hint, set, titleSide) => {
+    list.sort((a, b) => hint(a) - hint(b));
+    let mid = v.x, room = usable(v.n), side = (horiz ? v.n.h : v.n.w) - 8;
+    if (titleSide){                      // a subgraph block: keep links off its title
+      const a = v.x - v.n.w / 2 + v.n.block.t.w + 24, b = v.x + v.n.w / 2 - 10;
+      if (b > a){ mid = (a + b) / 2; room = side = b - a; }
+    }
+    const k = list.length, step = k > 1 ? Math.min(22, Math.max(12, room / (k - 1)), side / (k - 1)) : 0;
+    list.forEach((c, i) => set(c, mid + (i - (k - 1) / 2) * step));
+  };
+  vmap.forEach(v => {
+    const blk = v.n.shape === 'block' && !horiz;
+    spread(v, chains.filter(c => c.chain[0] === v), c => c.chain[2].x, (c, x) => c.x0 = x, blk && g.dir === 'BT');
+    spread(v, chains.filter(c => c.chain.at(-1) === v), c => c.chain.at(-3).x, (c, x) => c.x1 = x, blk && g.dir === 'TB');
+  });
+
+  // Lanes: where an edge runs vertically on each node layer it touches.
+  // Lanes that are within a few pixels of each other are snapped together (no tiny zig-zags).
+  for (const c of chains){
+    const ev = c.chain.filter(v => v.layer % 2 === 0);
+    c.layersE = ev.map(v => v.layer);
+    c.lanes = ev.map(v => v.x); c.lanes[0] = c.x0; c.lanes[c.lanes.length - 1] = c.x1;
+    for (let k = 0; k < c.lanes.length - 1; k++) if (Math.abs(c.lanes[k] - c.lanes[k + 1]) < 4) c.lanes[k + 1] = c.lanes[k];
+    c.x1 = c.lanes.at(-1);
+  }
+
+  // Nets: one per edge per channel crossed. The label rides on the middle channel's track.
+  const channels = new Map();            // odd layer -> nets
+  const buildNets = () => {
+    channels.clear();
+    for (const c of chains){
+      c.nets = [];
+      const labCh = Math.floor((c.lanes.length - 2) / 2);
+      const lab = c.e.label ? measure(c.e.label, 13) : null;
+      for (let k = 0; k < c.lanes.length - 1; k++){
+        const xt = c.lanes[k], xb = c.lanes[k + 1], straight = xt === xb;
+        const net = { c, k, xt, xb, straight, lo: Math.min(xt, xb), hi: Math.max(xt, xb), h: 10 };
+        if (lab && k === labCh){
+          net.lab = lab; net.cx = (xt + xb) / 2;
+          const lo = horiz ? lab.h : lab.w, ro = horiz ? lab.w : lab.h;
+          net.half = lo / 2 + 4;   // the label may sit anywhere along the jog, so reserve all of it
+          net.lo = Math.min(xt, xb) - net.half - 2; net.hi = Math.max(xt, xb) + net.half + 2; net.h = ro + 8;
+        }
+        net.needs = !straight || !!net.lab;
+        c.nets.push(net);
+        const ch = c.layersE[k] + 1;
+        if (!channels.has(ch)) channels.set(ch, []);
+        channels.get(ch).push(net);
+      }
+    }
+  };
+  // If one net comes down at x and another leaves downward at the same x, the first must sit above
+  // the second. Two such pairs crossed over form a cycle no track order can satisfy, so instead the
+  // lower terminal is nudged sideways: with no coinciding terminals, no cycle can arise.
+  for (let it = 0; it < 6; it++){
+    buildNets();
+    let nudged = false;
+    channels.forEach(nets => { for (const i of nets) for (const j of nets)
+      if (i !== j && !i.straight && !j.straight && Math.abs(i.xt - j.c.lanes[j.k + 1]) < 6){
+        const last = j.k + 1 === j.c.lanes.length - 1, b = j.c.chain.at(-1);
+        const ok = x => !last || Math.abs(x - b.x) <= (horiz ? b.n.h : b.n.w) / 2 - 4;   // stay on the node's side
+        const d = Math.sign(j.xt - i.xt) || 1;
+        const x = [i.xt + d * 8, i.xt - d * 8, i.xt + d * 6, i.xt - d * 6].find(ok);
+        if (x !== undefined){ j.c.lanes[j.k + 1] = x; nudged = true; } } });
+    if (!nudged) break;
+  }
+  chains.forEach(c => c.x1 = c.lanes.at(-1));
+
+  // Track assignment ("left-edge" channel routing with vertical constraints):
+  //  * a net coming down at x must be ABOVE a net leaving downward at the same x (else they'd overlap);
+  //  * parallel jogs in the same direction are stacked so they don't cross each other.
+  const assignTracks = nets => {
+    const need = nets.filter(n => n.needs);
+    for (const j of need) j.pred = need.filter(i => i !== j && (
+      Math.abs(i.xt - j.xb) < 6 ||
+      (i.lo < j.hi && j.lo < i.hi && !i.lab && !j.lab && (
+        (i.xt < i.xb && j.xt < j.xb && i.xt > j.xt && i.xb > j.xb) ||   // both go right: right-most on top
+        (i.xt > i.xb && j.xt > j.xb && i.xt < j.xt && i.xb < j.xb)))));  // both go left: left-most on top
+    const tracks = [], done = new Set();
+    while (done.size < need.length){
+      let cand = need.filter(n => !done.has(n) && n.pred.every(p => done.has(p)));
+      if (!cand.length) cand = need.filter(n => !done.has(n));        // cyclic constraints: relax
+      cand.sort((a, b) => a.lo - b.lo);
+      const tr = []; let end = -Infinity;
+      for (const n of cand) if (n.lo >= end + 8){ tr.push(n); end = n.hi; }
+      tr.forEach(n => done.add(n));
+      tracks.push(tr);
+    }
+    return tracks;
+  };
+
+  // Label placement: try spots along the label's own jog (nearest the middle first), then along its
+  // vertical stretches; take the first spot that no other line in the channel and no other label touches.
+  const placeLabels = (nets, top, bot) => {
+    const segsOf = m => m.straight && !m.needs ? [[m.xt, top, m.xt, bot]]
+      : [[m.xt, top, m.xt, m.y], [Math.min(m.xt, m.xb), m.y, Math.max(m.xt, m.xb), m.y], [m.xb, m.y, m.xb, bot]];
+    const taken = [];
+    for (const n of nets.filter(n => n.lab)){
+      const lo = horiz ? n.lab.h : n.lab.w, ro = horiz ? n.lab.w : n.lab.h;
+      const others = nets.filter(m => m !== n).flatMap(segsOf);
+      const clash = (cx, cy) => {        // how many lines / labels this spot would cover
+        const bx = [cx - lo / 2 - 3, cy - ro / 2 - 2, cx + lo / 2 + 3, cy + ro / 2 + 2];
+        const meets = ([x0, y0, x1, y1]) => !(x1 < bx[0] || x0 > bx[2] || y1 < bx[1] || y0 > bx[3]);
+        return others.filter(meets).length + 10 * taken.filter(meets).length + (cy - ro / 2 < top || cy + ro / 2 > bot ? 5 : 0);
+      };
+      const jlo = Math.min(n.xt, n.xb), jhi = Math.max(n.xt, n.xb), mid = (jlo + jhi) / 2;
+      const xs = [mid, ...others.flatMap(([x0, , x1]) => [x0 - lo / 2 - 4, x1 + lo / 2 + 4])]
+        .map(c => Math.min(jhi, Math.max(jlo, c))).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+      const cands = xs.map(x => [x, n.y]);
+      const vert = (x, r0, r1) => { if (r1 - r0 < ro + 6) return; for (let k = 1; k < 4; k++) cands.push([x, r0 + (r1 - r0) * k / 4]); };
+      if (n.straight) vert(n.xt, top, bot); else { vert(n.xb, n.y, bot); vert(n.xt, top, n.y); }
+      // crowded channel: also try sitting beside the line rather than on it
+      cands.slice().forEach(([x, y]) => cands.push([x, y - ro / 2 - 4], [x, y + ro / 2 + 4], [x - lo / 2 - 5, y], [x + lo / 2 + 5, y]));
+      let best = [mid, n.y], bs = Infinity;
+      for (const [x, y] of cands){ const sc = clash(x, y); if (sc < bs){ bs = sc; best = [x, y]; if (!sc) break; } }
+      [n.cx, n.ry] = best;
+      taken.push([n.cx - lo / 2 - 3, n.ry - ro / 2 - 2, n.cx + lo / 2 + 3, n.ry + ro / 2 + 2]);
+    }
+  };
+
+  // Rank coordinates: node band, group padding, channel (sized by its tracks), group padding, next band.
+  const TOP = 14, BOT = 18, MINCH = 40;   // BOT leaves a straight run for the arrowhead
+  const before = new Array(layers.length).fill(0), after = new Array(layers.length).fill(0);
+  span.forEach((s, G) => {
+    before[s.rlo] += g.dir === 'TB' ? P + G.hdr : P;
+    after[s.rhi] += g.dir === 'BT' ? P + G.hdr : P;
+  });
+  const band = l => Math.max(0, ...layers[l].map(v => v.real ? v.sr : 0));
+  let r = 0;
+  for (let l = 0; l < layers.length; l += 2){
+    if (l){
+      const tr = assignTracks(channels.get(l - 1) || []);
+      const hs = tr.map(t => Math.max(...t.map(n => n.h)));
+      const chH = Math.max(MINCH, TOP + hs.reduce((s, h) => s + h, 0) + BOT);
+      const c0 = r + band(l - 2) / 2 + after[l - 2];
+      let y = c0 + TOP + Math.max(0, (chH - TOP - BOT - hs.reduce((s, h) => s + h, 0)) / 2);
+      tr.forEach((t, i) => { t.forEach(n => n.y = y + hs[i] / 2); y += hs[i]; });
+      (channels.get(l - 1) || []).forEach(n => { if (!n.needs) n.y = c0 + chH / 2; });
+      placeLabels(channels.get(l - 1) || [], c0, c0 + chH);
+      layers[l - 1].forEach(v => v.r = c0 + chH / 2);
+      r = c0 + chH + before[l] + band(l) / 2;
+    }
+    layers[l].forEach(v => v.r = r);
+  }
+
+  // Map abstract (order, rank) -> screen (x, y) for the chosen direction.
+  const map = (o, rr) => ({ TB: [o, rr], BT: [o, -rr], LR: [rr, o], RL: [-rr, o] })[g.dir];
+  vmap.forEach(v => { [v.n.x, v.n.y] = map(v.x, v.r); });
+
+  const routed = chains.map(c => {
+    const a = c.chain[0], b = c.chain.at(-1);
+    let pts = [[c.x0, a.r + halfExt(a.n, c.x0 - a.x)]];
+    c.nets.forEach((n, k) => { if (!n.straight) pts.push([c.lanes[k], n.y], [c.lanes[k + 1], n.y]); });
+    pts.push([c.x1, b.r - halfExt(b.n, c.x1 - b.x)]);
+    const lnet = c.nets.find(n => n.lab);
+    pts = pts.map(([o, rr]) => map(o, rr));
+    if (c.e.rev) pts.reverse();
+    const label = lnet ? (([x, y]) => ({ t: lnet.lab, x, y }))(map(lnet.cx, lnet.ry)) : null;
+    return { e: c.e, pts, d: orthoPath(pts), label };
+  });
+
+  // Self-loops: a small square loop on the side (TB/BT) or underneath (LR/RL).
+  const loopR = loops.map(e => {
+    const n = g.nodes.get(e.from), t = e.label ? measure(e.label, 13) : null;
+    if (horiz){
+      const yA = n.y + halfExtV(n, -10), yB = n.y + halfExtV(n, 10), yy = n.y + n.h / 2 + 24;
+      const pts = [[n.x - 10, yA], [n.x - 10, yy], [n.x + 10, yy], [n.x + 10, yB]];
+      return { e, pts, d: orthoPath(pts), label: t && { t, x: n.x, y: yy + t.h / 2 + 6 } };
+    }
+    const xA = n.x + halfExtH(n, -8), xB = n.x + halfExtH(n, 8), xx = n.x + n.w / 2 + 24;
+    const pts = [[xA, n.y - 8], [xx, n.y - 8], [xx, n.y + 8], [xB, n.y + 8]];
+    return { e, pts, d: orthoPath(pts), label: t && { t, x: xx + t.w / 2 + 8, y: n.y } };
+  });
+
+  // Groups: padded box around member nodes + nested groups (children processed first).
+  const box = n => ({ x0: n.x - n.w / 2, y0: n.y - n.h / 2, x1: n.x + n.w / 2, y1: n.y + n.h / 2 });
+  const union = bs => bs.reduce((u, b) => ({ x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) }));
+  for (let i = g.groups.length - 1; i >= 0; i--){
+    const G = g.groups[i]; G.box = null;
+    const bs = [...nodes.filter(n => n.group === G).map(box), ...g.groups.filter(c => c.parent === G && c.box).map(c => c.box)];
+    if (!bs.length) continue;
+    const u = union(bs);   // rank axis: the padding the layout reserved (P, plus the title on top)
+    G.box = { x0: u.x0 - P, y0: u.y0 - P - G.hdr, x1: u.x1 + P, y1: u.y1 + P };
+    // order axis: exactly the group's straight walls
+    if (G.wallL !== undefined){ if (horiz){ G.box.y0 = G.wallL; G.box.y1 = G.wallR; } else { G.box.x0 = G.wallL; G.box.x1 = G.wallR; } }
+  }
+
+  // Overall bounding box -> SVG viewBox.
+  const bs = [...nodes.map(box), ...g.groups.filter(G => G.box).map(G => G.box)];
+  for (const R of routed){
+    R.pts.forEach(([x, y]) => bs.push({ x0: x, y0: y, x1: x, y1: y }));
+    if (R.label) bs.push({ x0: R.label.x - R.label.t.w / 2 - 6, y0: R.label.y - R.label.t.h / 2 - 4, x1: R.label.x + R.label.t.w / 2 + 6, y1: R.label.y + R.label.t.h / 2 + 4 });
+  }
+  for (const R of loopR){
+    R.pts.forEach(([x, y]) => bs.push({ x0: x, y0: y, x1: x, y1: y }));
+    if (R.label) bs.push({ x0: R.label.x - R.label.t.w / 2 - 6, y0: R.label.y - R.label.t.h / 2 - 4, x1: R.label.x + R.label.t.w / 2 + 6, y1: R.label.y + R.label.t.h / 2 + 4 });
+  }
+  const u = union(bs), M = 24;
+  return { vb: [u.x0 - M, u.y0 - M, u.x1 - u.x0 + 2 * M, u.y1 - u.y0 + 2 * M], nodes, edges: routed, loops: loopR, crossings: best };
+}
+
+/** Orthogonal polyline with small rounded corners. Drops duplicate and collinear points. */
+function orthoPath(raw, rad = 6){
+  const p = [];
+  for (const q of raw){
+    if (p.length && Math.abs(p.at(-1)[0] - q[0]) < 0.5 && Math.abs(p.at(-1)[1] - q[1]) < 0.5) continue;
+    if (p.length >= 2){
+      const [a, b] = [p.at(-2), p.at(-1)];
+      if ((Math.abs(a[0] - b[0]) < 0.5 && Math.abs(b[0] - q[0]) < 0.5) || (Math.abs(a[1] - b[1]) < 0.5 && Math.abs(b[1] - q[1]) < 0.5)) p.pop();
+    }
+    p.push(q);
+  }
+  let d = `M${f(p[0][0])},${f(p[0][1])}`;
+  for (let i = 1; i < p.length - 1; i++){
+    const [px, py] = p[i - 1], [x, y] = p[i], [nx, ny] = p[i + 1];
+    const l1 = Math.hypot(x - px, y - py), l2 = Math.hypot(nx - x, ny - y), r = Math.min(rad, l1 / 2, l2 / 2);
+    d += ` L${f(x + (px - x) / l1 * r)},${f(y + (py - y) / l1 * r)} Q${f(x)},${f(y)} ${f(x + (nx - x) / l2 * r)},${f(y + (ny - y) / l2 * r)}`;
+  }
+  return d + ` L${f(p.at(-1)[0])},${f(p.at(-1)[1])}`;
+}
+/** Screen-space outline offsets, used for self-loops: x where the outline is at height dy, and vice versa. */
+function halfExtH(n, dy){
+  const hw = n.w / 2, hh = n.h / 2, a = Math.abs(dy);
+  if (n.shape === 'circle') return Math.sqrt(Math.max(0, hw * hw - dy * dy));
+  if (n.shape === 'diamond') return hw * (1 - a / hh);
+  if (n.shape === 'stadium') return hw - hh + Math.sqrt(Math.max(0, hh * hh - dy * dy));
+  if (n.shape === 'hex') return hw - Math.min(18, hh) * a / hh;
+  return hw;
+}
+function halfExtV(n, dx){
+  const hw = n.w / 2, hh = n.h / 2, a = Math.abs(dx);
+  if (n.shape === 'circle') return Math.sqrt(Math.max(0, hw * hw - dx * dx));
+  if (n.shape === 'diamond') return hh * (1 - a / hw);
+  if (n.shape === 'cylinder') return hh - 8 + 8 * Math.sqrt(Math.max(0, 1 - (dx / hw) ** 2));
+  return hh;
+}
+
+/* ---------- sequence layout ---------- */
+function layoutSeq(s){
+  const P = s.parts, n = P.length, M = 24;
+  if (!n) throw new DiagramError('Add a message, e.g.  Alice -> Bob: hello', 1);
+  P.forEach(p => { p.t = measure(p.label); p.w = Math.max(p.t.w + 28, 84); p.h = p.kind === 'actor' ? 44 + p.t.h : p.t.h + 20; });
+  const headH = Math.max(...P.map(p => p.h));
+
+  // Horizontal spacing: every label must fit between the lifelines it spans.
+  const need = Array.from({ length: Math.max(n - 1, 0) }, (_, i) => (P[i].w + P[i + 1].w) / 2 + 28);
+  let leftX = P[0].w / 2, rightX = P[n - 1].w / 2;
+  const spans = [];
+  for (const it of s.items){
+    if (it.kind === 'msg'){
+      it.t = measure(it.label, 13);
+      const a = it.a.i, b = it.b.i, w = it.t.w + (s.autonumber ? 56 : 36);
+      if (a === b){ if (a < n - 1) need[a] = Math.max(need[a], it.t.w + 60); else rightX = Math.max(rightX, it.t.w + 60); }
+      else spans.push([Math.min(a, b), Math.max(a, b), w]);
+    } else if (it.kind === 'note'){
+      it.t = measure(it.text, 13); it.w = Math.max(it.t.w + 20, 60);
+      const i = it.a.i;
+      if (it.pos === 'right of'){ if (i < n - 1) need[i] = Math.max(need[i], it.w + 24); else rightX = Math.max(rightX, it.w + 16); }
+      else if (it.pos === 'left of'){ if (i > 0) need[i - 1] = Math.max(need[i - 1], it.w + 24); else leftX = Math.max(leftX, it.w + 16); }
+      else if (it.b && it.b !== it.a) spans.push([Math.min(i, it.b.i), Math.max(i, it.b.i), it.w - 60]);
+      else { leftX = i === 0 ? Math.max(leftX, it.w / 2) : leftX; rightX = i === n - 1 ? Math.max(rightX, it.w / 2) : rightX; }
+    }
+  }
+  spans.sort((x, y) => (x[1] - x[0]) - (y[1] - y[0])).forEach(([a, b, w]) => {
+    const cur = need.slice(a, b).reduce((s, v) => s + v, 0);
+    if (cur < w) for (let i = a; i < b; i++) need[i] += (w - cur) / (b - a);
+  });
+  const xs = [M + leftX];
+  need.forEach(v => xs.push(xs.at(-1) + v));
+  P.forEach((p, i) => p.x = xs[i]);
+
+  // Vertical walk through the items.
+  const top = M + headH;
+  let y = top + 20, num = 0, lastY = y;
+  const frames = [], stack = [], actOpen = new Map(), acts = [];
+  for (const it of s.items){
+    if (it.kind === 'msg'){
+      it.num = ++num; y += it.t.h + 4; it.y = lastY = y; y += it.a === it.b ? 34 : 16;
+      stack.forEach(F => { F.ps.add(it.a.i); F.ps.add(it.b.i); });
+    } else if (it.kind === 'note'){
+      y += 6; it.y = y; it.h = it.t.h + 12; y += it.h + 14;
+      stack.forEach(F => { F.ps.add(it.a.i); if (it.b) F.ps.add(it.b.i); });
+    } else if (it.kind === 'frame'){
+      y += 6; const F = { ...it, y0: y, ps: new Set(), elses: [], depth: stack.length }; frames.push(F); stack.push(F); y += 30;
+    } else if (it.kind === 'else'){
+      y += 6; stack.at(-1).elses.push({ y, label: it.label }); y += 28;
+    } else if (it.kind === 'end'){
+      y += 4; stack.pop().y1 = y; y += 10;
+    } else if (it.kind === 'act'){
+      if (!actOpen.has(it.p)) actOpen.set(it.p, []);
+      const st = actOpen.get(it.p);
+      if (it.on) st.push(lastY);
+      else if (st.length){ const y0 = st.pop(); acts.push({ p: it.p, y0, y1: Math.max(lastY, y0 + 20), d: st.length }); }
+    }
+  }
+  actOpen.forEach((st, p) => st.forEach((y0, d) => acts.push({ p, y0, y1: y, d })));
+  const bottom = y + 12;
+
+  for (const F of frames){
+    const ids = F.ps.size ? [...F.ps] : P.map(p => p.i);
+    const lo = P[Math.min(...ids)], hi = P[Math.max(...ids)];
+    F.tag = measure(F.type, 12); F.lt = measure(F.label ? `[${F.label}]` : '', 12);
+    F.x0 = lo.x - lo.w / 2 - 10 + F.depth * 10;
+    F.x1 = Math.max(hi.x + hi.w / 2 + 10 - F.depth * 10, F.x0 + F.tag.w + F.lt.w + 40);
+  }
+  const W = Math.max(xs.at(-1) + rightX, ...frames.map(F => F.x1)) + M;
+  return { vb: [0, 0, W, bottom + headH + M], parts: P, items: s.items, frames, acts, top, bottom, headH, M, autonumber: s.autonumber };
+}
+
+/* =====================================================================
+   3. RENDERING — positioned model -> standalone SVG string
+   ===================================================================== */
+const THEMES = {
+  indigo:  { bg: '#ffffff', fill: '#eef2ff', stroke: '#6366f1', text: '#1e1b4b', edge: '#475569', muted: '#475569', gfill: '#f8fafc', gstroke: '#cbd5e1', note: '#fef9c3', noteS: '#ca8a04' },
+  neutral: { bg: '#ffffff', fill: '#f5f5f4', stroke: '#57534e', text: '#1c1917', edge: '#57534e', muted: '#57534e', gfill: '#fafaf9', gstroke: '#d6d3d1', note: '#fffbeb', noteS: '#a8a29e' },
+  forest:  { bg: '#ffffff', fill: '#ecfdf5', stroke: '#059669', text: '#064e3b', edge: '#3f6212', muted: '#365314', gfill: '#f7fee7', gstroke: '#bef264', note: '#fef3c7', noteS: '#d97706' },
+  dark:    { bg: '#0f172a', fill: '#1e293b', stroke: '#818cf8', text: '#e2e8f0', edge: '#94a3b8', muted: '#cbd5e1', gfill: '#111827', gstroke: '#334155', note: '#422006', noteS: '#a16207' },
+};
+const svgCss = t => `
+text{font-family:${FF};font-size:14px;fill:${t.text};text-anchor:middle;dominant-baseline:central}
+.node{fill:${t.fill};stroke:${t.stroke};stroke-width:1.5}
+.edge{fill:none;stroke:${t.edge};stroke-width:1.5}
+.dashed{stroke-dasharray:6 4}.thick{stroke-width:3}
+.lab{font-size:13px;fill:${t.muted}}.labbg{fill:${t.bg};opacity:.92}
+.group{fill:${t.gfill};stroke:${t.gstroke};stroke-dasharray:5 4}
+.glab{font-size:12px;font-weight:600;fill:${t.muted};text-anchor:start}
+.life{stroke:${t.gstroke};stroke-width:1.5;stroke-dasharray:4 4}
+.frame{fill:none;stroke:${t.muted};stroke-width:1}
+.tag{fill:${t.gfill};stroke:${t.muted};stroke-width:1}
+.tagt{font-size:12px;font-weight:700;fill:${t.muted};text-anchor:start}
+.note{fill:${t.note};stroke:${t.noteS};stroke-width:1}
+.act{fill:${t.gfill};stroke:${t.stroke};stroke-width:1.2}
+.num{fill:${t.stroke}}.numt{fill:#fff;font-size:11px;font-weight:700}
+.stick{fill:none;stroke:${t.stroke};stroke-width:1.6}`;
+const defs = t => `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="${t.edge}"/></marker></defs>`;
+const open = (vb, t) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.map(f).join(' ')}" width="${f(vb[2])}" height="${f(vb[3])}"><style>${svgCss(t)}</style>${defs(t)}<rect x="${f(vb[0])}" y="${f(vb[1])}" width="${f(vb[2])}" height="${f(vb[3])}" fill="${t.bg}"/>`;
+
+function shapeSvg(n, st){
+  const { x, y, w, h } = n, x0 = x - w / 2, y0 = y - h / 2;
+  const R = rx => `<rect class="node"${st} x="${f(x0)}" y="${f(y0)}" width="${f(w)}" height="${f(h)}" rx="${f(rx)}"/>`;
+  switch (n.shape){
+    case 'round':      return R(14);
+    case 'stadium':    return R(h / 2);
+    case 'subroutine': return R(3) + `<path class="node"${st} d="M${f(x0 + 9)},${f(y0)}v${f(h)}M${f(x0 + w - 9)},${f(y0)}v${f(h)}"/>`;
+    case 'circle':     return `<circle class="node"${st} cx="${f(x)}" cy="${f(y)}" r="${f(w / 2)}"/>`;
+    case 'diamond':    return `<polygon class="node"${st} points="${f(x)},${f(y0)} ${f(x0 + w)},${f(y)} ${f(x)},${f(y0 + h)} ${f(x0)},${f(y)}"/>`;
+    case 'hex': { const k = Math.min(18, h / 2);
+      return `<polygon class="node"${st} points="${f(x0 + k)},${f(y0)} ${f(x0 + w - k)},${f(y0)} ${f(x0 + w)},${f(y)} ${f(x0 + w - k)},${f(y0 + h)} ${f(x0 + k)},${f(y0 + h)} ${f(x0)},${f(y)}"/>`; }
+    case 'cylinder': { const rx = w / 2, ry = 8, t = y0 + ry, b = y0 + h - ry;
+      return `<path class="node"${st} d="M${f(x0)},${f(t)} a${f(rx)},${ry} 0 0,0 ${f(w)},0 a${f(rx)},${ry} 0 0,0 ${f(-w)},0 v${f(b - t)} a${f(rx)},${ry} 0 0,0 ${f(w)},0 v${f(t - b)}"/>`; }
+    default: return R(5);
+  }
+}
+const labelSvg = L => L ? `<rect class="labbg" x="${f(L.x - L.t.w / 2 - 5)}" y="${f(L.y - L.t.h / 2 - 3)}" width="${f(L.t.w + 10)}" height="${f(L.t.h + 6)}" rx="4"/>` + textEl(L.t, L.x, L.y, 'lab') : '';
+
+function renderFlow(g, L, t){
+  let s = open(L.vb, t);
+  for (const G of g.groups) if (G.box){
+    const b = G.box;
+    s += `<rect class="group" x="${f(b.x0)}" y="${f(b.y0)}" width="${f(b.x1 - b.x0)}" height="${f(b.y1 - b.y0)}" rx="10"/>` + textEl(G.t, b.x0 + 12, b.y0 + 10 + G.t.h / 2, 'glab', 'start');
+  }
+  for (const E of [...L.edges, ...L.loops]){
+    const m = (E.e.arrow !== 'none' ? ' marker-end="url(#arr)"' : '') + (E.e.arrow === 'both' ? ' marker-start="url(#arr)"' : '');
+    s += `<path class="edge ${E.e.style}" d="${E.d}"${m}/>`;
+  }
+  for (const E of [...L.edges, ...L.loops]) s += labelSvg(E.label);
+  for (const n of L.nodes){
+    const st = g.styles[n.id] || {};
+    const shapeStyle = Object.entries(st).filter(([k]) => k !== 'color').map(([k, v]) => `${k}:${v}`).join(';');
+    const attr = shapeStyle ? ` style="${esc(shapeStyle)}"` : '';
+    s += `<g>${shapeSvg(n, attr)}${st.color ? textEl(n.t, n.x, n.y + (n.shape === 'cylinder' ? 5 : 0)).replace('<text class=""', `<text style="fill:${esc(st.color)}"`) : textEl(n.t, n.x, n.y + (n.shape === 'cylinder' ? 5 : 0))}</g>`;
+  }
+  return s + '</svg>';
+}
+
+function renderSeq(L, t){
+  const { parts: P, top, bottom, headH, M } = L;
+  let s = open(L.vb, t);
+  const head = (p, y) => {
+    if (p.kind === 'actor'){
+      const c = y + headH - p.h, x = p.x;
+      return `<g class="stick"><circle cx="${f(x)}" cy="${f(c + 9)}" r="8"/><path d="M${f(x)},${f(c + 17)}v14M${f(x - 13)},${f(c + 22)}h26M${f(x)},${f(c + 31)}l-10,11M${f(x)},${f(c + 31)}l10,11"/></g>` + textEl(p.t, x, c + 44 + p.t.h / 2);
+    }
+    return `<rect class="node" x="${f(p.x - p.w / 2)}" y="${f(y + headH - p.h)}" width="${f(p.w)}" height="${f(p.h)}" rx="5"/>` + textEl(p.t, p.x, y + headH - p.h / 2);
+  };
+  P.forEach(p => s += `<line class="life" x1="${f(p.x)}" y1="${f(top)}" x2="${f(p.x)}" y2="${f(bottom)}"/>`);
+  for (const F of L.frames){
+    s += `<rect class="frame" x="${f(F.x0)}" y="${f(F.y0)}" width="${f(F.x1 - F.x0)}" height="${f(F.y1 - F.y0)}" rx="3"/>`;
+    const tw = F.tag.w + 18;
+    s += `<path class="tag" d="M${f(F.x0)},${f(F.y0)}h${f(tw)}v14l-7,8h${f(-tw + 7)}z"/>` + textEl(F.tag, F.x0 + 8, F.y0 + 11, 'tagt', 'start');
+    if (F.label) s += textEl(F.lt, F.x0 + tw + 10, F.y0 + 11, 'tagt', 'start').replace('font-weight', '');
+    for (const E of F.elses){
+      s += `<line class="frame dashed" x1="${f(F.x0)}" y1="${f(E.y)}" x2="${f(F.x1)}" y2="${f(E.y)}"/>`;
+      if (E.label) s += textEl(measure(`[${E.label}]`, 12), F.x0 + 10, E.y + 12, 'tagt', 'start');
+    }
+  }
+  for (const A of L.acts) s += `<rect class="act" x="${f(A.p.x - 6 + A.d * 5)}" y="${f(A.y0)}" width="12" height="${f(A.y1 - A.y0)}" rx="2"/>`;
+  for (const it of L.items){
+    if (it.kind === 'msg'){
+      const ax = it.a.x, bx = it.b.x, y = it.y, cls = `edge${it.op === '-->' ? ' dashed' : ''}`;
+      const mk = it.op === '-x' ? '' : ' marker-end="url(#arr)"';
+      if (it.a === it.b){
+        s += `<path class="${cls}" d="M${f(ax)},${f(y)} h40 v24 h-40"${mk}/>` + textEl(it.t, ax + 10, y - 4 - it.t.h / 2, 'lab', 'start');
+      } else {
+        const dir = Math.sign(bx - ax), end = bx - dir * 7;
+        s += `<line class="${cls}" x1="${f(ax)}" y1="${f(y)}" x2="${f(end)}" y2="${f(y)}"${mk}/>`;
+        if (it.op === '-x') s += `<path class="edge" d="M${f(end - 5)},${f(y - 5)}l10,10M${f(end - 5)},${f(y + 5)}l10,-10"/>`;
+        s += textEl(it.t, (ax + bx) / 2, y - 4 - it.t.h / 2, 'lab');
+      }
+      if (L.autonumber) s += `<circle class="num" cx="${f(ax)}" cy="${f(y)}" r="9"/><text class="numt" x="${f(ax)}" y="${f(y)}">${it.num}</text>`;
+    } else if (it.kind === 'note'){
+      let x0, w = it.w;
+      if (it.pos === 'right of') x0 = it.a.x + 12;
+      else if (it.pos === 'left of') x0 = it.a.x - 12 - w;
+      else { const lo = Math.min(it.a.x, (it.b || it.a).x), hi = Math.max(it.a.x, (it.b || it.a).x);
+        w = Math.max(w, hi - lo + 60); x0 = (lo + hi) / 2 - w / 2; }
+      s += `<rect class="note" x="${f(x0)}" y="${f(it.y)}" width="${f(w)}" height="${f(it.h)}" rx="3"/>` + textEl(it.t, x0 + w / 2, it.y + it.h / 2, 'lab');
+    }
+  }
+  // header: bottom-aligned to the lifeline start; footer: top-aligned to the lifeline end
+  P.forEach(p => s += head(p, M) + head(p, bottom - headH + p.h));
+  return s + '</svg>';
+}
+
+/* =====================================================================
+   4. APP — live editor, pan/zoom, export, share
+   ===================================================================== */
+const EXAMPLES = {
+  'Flowchart — login': `flow TB
+// Shapes: [rect] (round) ([stadium]) {diamond} ((circle)) {{hex}} [(database)]
+start([Start]) -> form[Enter credentials]
+form -> check{Valid?}
+check ->|yes| mfa{{2FA enabled?}}
+check -->|no| err(Show error) -> form
+mfa ->|yes| otp[Send one-time code] -> verify{Code OK?}
+verify ->|yes| ok
+verify -->|no| err
+mfa ->|no| ok((Signed in))
+ok -> db[(Session store)]`,
+  'Architecture — groups (LR)': `flow LR
+user((User)) -> cdn[CDN] -> lb{{Load balancer}}
+group Backend {
+  lb -> api1[API #1], api2[API #2]
+  api1, api2 -> cache[(Redis)]
+  api1, api2 -> db[(Postgres)]
+}
+api1, api2 ==> queue[[Job queue]]
+group Async {
+  queue -> worker(Worker) -> mail[Email service]
+}
+worker -> db
+style db fill:#fef3c7, stroke:#d97706
+style user fill:#4f46e5, stroke:#312e81, color:#ffffff`,
+  'Nested groups (TB)': `flow TB
+client([Browser]) -> gw{{API gateway}}
+group Cloud {
+  group Services {
+    gw -> orders[Orders], users[Users], search[Search]
+    orders -> pay[Payments]
+  }
+  group Data {
+    orders, pay -> pg[(Postgres)]
+    users -> pg
+    search -> es[(Elastic)]
+  }
+}
+pay --> stripe((Stripe))
+logs[Log shipper] --> es
+orders -> logs`,
+  'Subgraphs (Mermaid-style)': `flow TB
+user((User)) -> web
+subgraph web [Web tier]
+  direction LR
+  cdn[CDN] -> app[Next.js app] -> api[API]
+end
+web -> data : queries
+subgraph data [Data tier]
+  direction LR
+  pg[(Postgres)] --- replica[(Replica)]
+  cache[(Redis)]
+end
+subgraph ops [Ops]
+  mon[Monitoring] -> pager((On-call))
+end
+web --> ops : metrics
+data --> ops : alerts`,
+  'Sequence — sign in': `sequence
+autonumber
+actor U as User
+participant W as Web app
+participant A as Auth API
+participant D as Database
+U -> W: Click "Sign in"
+W -> A: POST /login
+activate A
+A -> D: SELECT user
+D --> A: row
+alt valid password
+  A --> W: 200 + token
+  W --> U: Dashboard
+else invalid
+  A --> W: 401
+  W --> U: Error message
+end
+deactivate A
+note over W, A: Token cached for 15 min
+loop every 5 min
+  W -> A: refresh token
+end
+A -> A: rotate keys`,
+  'Pipeline — CI/CD (LR)': `flow LR
+commit[Commit] -> build[Build] -> test{Tests pass?}
+test ->|yes| stage[Deploy staging] -> e2e[E2E tests] -> prod([Deploy prod])
+test -->|no| notify(Notify author)
+e2e -->|fail| notify
+notify -> commit : fix`,
+  'State machine': `flow LR
+idle((Idle)) -> running(Running) : start
+running -> paused(Paused) : pause
+paused -> running : resume
+running -> running : tick
+running, paused -> idle : stop
+running -> failed(Failed) : error
+failed --> idle : reset`,
+};
+
+const $ = id => document.getElementById(id);
+const src = $('src'), gutter = $('gutter'), status = $('status'), canvas = $('canvas'), stage = $('stage');
+let view = { s: 1, x: 0, y: 0 }, lastSvg = '', errLine = 0, timer = 0, fitNext = true;
+
+for (const k of Object.keys(EXAMPLES)) $('example').add(new Option(k, k));
+$('example').add(new Option('— examples —', ''), 0);
+$('example').selectedIndex = 0;
+
+function drawGutter(){
+  const n = src.value.split('\n').length;
+  gutter.innerHTML = Array.from({ length: n }, (_, i) => i + 1 === errLine ? `<span class="bad">${i + 1}</span>` : i + 1).join('\n');
+  gutter.scrollTop = src.scrollTop;
+}
+
+function render(){
+  const text = src.value, theme = THEMES[$('theme').value];
+  localStorage.setItem('sketchflow.src', text);
+  localStorage.setItem('sketchflow.theme', $('theme').value);
+  errLine = 0;
+  if (!text.trim()){ canvas.innerHTML = ''; lastSvg = ''; $('empty').hidden = false; status.className = 'status'; status.textContent = ''; drawGutter(); return; }
+  $('empty').hidden = true;
+  const t0 = performance.now();
+  try {
+    const model = parse(text);
+    let svg, info;
+    if (model.type === 'seq'){
+      const L = layoutSeq(model); svg = renderSeq(L, theme);
+      info = `Sequence · ${model.parts.length} participants · ${model.items.filter(i => i.kind === 'msg').length} messages`;
+    } else {
+      if (!model.nodes.size) throw new DiagramError('Add a node, e.g.  A[Hello] -> B[World]', 2);
+      const L = layoutFlow(model); svg = renderFlow(model, L, theme);
+      info = `Flowchart ${model.dir} · ${model.nodes.size} nodes · ${model.edges.length} edges · ${L.crossings} crossings`;
+    }
+    canvas.innerHTML = lastSvg = svg;
+    canvas.classList.remove('stale');
+    status.className = 'status ok';
+    status.textContent = `${info} · ${(performance.now() - t0).toFixed(1)} ms`;
+    for (const w of model.warnings || []){ const d = document.createElement('span'); d.className = 'warn'; d.textContent = '⚠ ' + w; status.append(d); }
+    if (fitNext){ fitNext = false; fit(); }
+  } catch (e){
+    if (!(e instanceof DiagramError)) console.error(e);
+    errLine = e.line || 0;
+    canvas.classList.add('stale');
+    status.className = 'status error';
+    status.textContent = (e.line ? `Line ${e.line}: ` : '') + e.message;
+  }
+  drawGutter();
+}
+
+/* pan & zoom */
+const apply = () => canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+function fit(){
+  const svg = canvas.querySelector('svg'); if (!svg) return;
+  const W = +svg.getAttribute('width'), H = +svg.getAttribute('height'), r = stage.getBoundingClientRect();
+  const s = Math.min((r.width - 48) / W, (r.height - 48) / H, 1.6);
+  view = { s, x: (r.width - W * s) / 2, y: (r.height - H * s) / 2 }; apply();
+}
+function zoomAt(k, mx, my){
+  const s = Math.min(8, Math.max(0.1, view.s * k)), kk = s / view.s;
+  view = { s, x: mx - (mx - view.x) * kk, y: my - (my - view.y) * kk }; apply();
+}
+stage.addEventListener('wheel', e => {
+  e.preventDefault(); const r = stage.getBoundingClientRect();
+  zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+let drag = null;
+stage.addEventListener('pointerdown', e => { if (e.target.closest('.zoom')) return; drag = { x: e.clientX - view.x, y: e.clientY - view.y }; stage.setPointerCapture(e.pointerId); stage.classList.add('dragging'); });
+stage.addEventListener('pointermove', e => { if (!drag) return; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; apply(); });
+stage.addEventListener('pointerup', () => { drag = null; stage.classList.remove('dragging'); });
+const center = () => { const r = stage.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
+$('zin').onclick = () => zoomAt(1.25, ...center());
+$('zout').onclick = () => zoomAt(0.8, ...center());
+$('fit').onclick = fit;
+window.addEventListener('resize', fit);
+
+/* editor */
+src.addEventListener('input', () => { drawGutter(); clearTimeout(timer); timer = setTimeout(render, 120); });
+src.addEventListener('scroll', () => gutter.scrollTop = src.scrollTop);
+src.addEventListener('keydown', e => {
+  if (e.key === 'Tab'){ e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); src.dispatchEvent(new Event('input')); }
+});
+$('example').onchange = e => { if (!e.target.value) return; src.value = EXAMPLES[e.target.value]; e.target.value = ''; fitNext = true; render(); };
+$('theme').onchange = render;
+
+/* export & share */
+function download(name, blob){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); }
+$('svg').onclick = () => lastSvg ? download('diagram.svg', new Blob([lastSvg], { type: 'image/svg+xml' })) : toast('Nothing to export');
+$('png').onclick = () => {
+  if (!lastSvg) return toast('Nothing to export');
+  const img = new Image();
+  img.onload = () => {
+    const k = 2, c = document.createElement('canvas');
+    c.width = img.width * k; c.height = img.height * k;
+    const ctx = c.getContext('2d'); ctx.scale(k, k); ctx.drawImage(img, 0, 0);
+    c.toBlob(b => download('diagram.png', b));
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(lastSvg);
+};
+const enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+$('share').onclick = async () => {
+  history.replaceState(null, '', '#' + enc(src.value));
+  try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('Link is in the address bar'); }
+};
+
+/* boot: URL hash > localStorage > first example */
+let initial = null;
+try { if (location.hash.length > 1) initial = dec(location.hash.slice(1)); } catch {}
+src.value = initial ?? localStorage.getItem('sketchflow.src') ?? Object.values(EXAMPLES)[0];
+$('theme').value = localStorage.getItem('sketchflow.theme') || 'indigo';
+render();
+</script>
+</body>
+</html>

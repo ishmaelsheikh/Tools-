@@ -1,0 +1,24 @@
+# OS / editor clutter
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+*~
+
+# Local tool settings and secrets
+.claude/settings.local.json
+.env
+.env.*
+
+# Test / CI output
+out.html
+*.log
+
+# MATLAB / Simulink build output (if a MATLAB tool is added later)
+slprj/
+*.slxc
+*.asv
+*.autosave
+codegen/
+*_ert_rtw/
+*_grt_rtw/

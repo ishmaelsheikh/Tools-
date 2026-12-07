@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sketchflow — layout regression tests</title>
+<style>
+  body{font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif;margin:24px;color:#1c1917}
+  table{border-collapse:collapse} td,th{padding:4px 12px;border-bottom:1px solid #e7e5e4;text-align:left;vertical-align:top}
+  .ok{color:#16a34a} .bad{color:#dc2626} #sum{font-weight:600;margin-bottom:12px}
+  iframe{display:none}
+</style>
+</head>
+<body>
+<h2>Sketchflow — layout regression tests</h2>
+<div id="sum">Running…</div>
+<table id="out"><thead><tr><th>Diagram</th><th>Dir</th><th>Result</th></tr></thead><tbody></tbody></table>
+<iframe id="app" src="index.html"></iframe>
+<script>
+/* Geometry invariants checked for every flowchart example × every direction:
+   - nodes never overlap; group members stay inside their group; non-members stay outside;
+     sibling groups never overlap
+   - every edge segment is horizontal or vertical
+   - edges start/end on their nodes' outlines, with a straight final run long enough for the arrowhead
+   - no edge passes through a node it does not connect, or through a group title
+   - no two different edges share a stretch of line
+   - no edge label is crossed by another edge */
+const STRESS = {
+  'Disconnected group span': "flow TB\na -> b -> c -> d\ngroup G {\n  x[Top member]\n  y[Bottom member]\n}\na -> x\nd -> y\nb -> m[Outsider]",
+  'Two groups, cross links': "flow BT\ngroup One {\n a -> b\n}\ngroup Two {\n c -> d\n}\nb -> c\na -> d\nz -> b, c",
+  'Interleaved groups': "flow TB\ngroup A {\n a1 -> a2 -> a3\n}\ngroup B {\n b1 -> b2 -> b3\n}\na1 -> b2\nb1 -> a2\na2 -> b3\nb2 -> a3\nx -> a1, b1\na3, b3 -> y",
+  'Subgraph links, open border': "flow TB\nstart -> core\nsubgraph core [Core]\n  a -> b -> c\n  a -> d\nend\nx[Outside] -> b\ncore -> finish((Finish))\nc -> finish",
+  'Nested subgraphs, own directions': "flow LR\nsrc -> outer\nsubgraph outer [Outer]\n  direction TB\n  p -> q\n  subgraph inner [Inner]\n    direction LR\n    r -> s -> t\n  end\n  q -> inner\nend\nouter -> sink\nsrc -> other[Other] -> sink",
+  'Fan-out over all shapes': "flow TB\nhub{Decide} -> a((One)), b{{Two}}, c[(Three)], d([Four]), e(Five)\na, b, c, d, e -> sink[Sink]\nsink -> hub : retry",
+  'Mermaid syntax (BMS)': `flowchart TB
+  ARCH["BMS_Architecture.slx<br/>AUTOSAR 4.4"]
+  IFD [("BMS_Interface.sldd<br/>VT_ types")]
+  ARCH --- IFD
+  subgraph INP ["Cpt_BmsInput"]
+    W1["SWC_InProc"]
+  end
+  subgraph CORE ["Cpt_BmsCore"]
+    W2["SWC_VoltMon"]
+    W3["SWC_PackCurrMon"]
+    W4["SWC_ModlTempMon"]
+  end
+  ARCH --> INP & CORE
+  BSW["BSW root"]-->W1
+  W1 -->|"Qualified signals"| W2
+  W1 --> W3 & W4
+  EXT["External inputs"] -.-> W3
+  W1 -- feeds --> L1["BMS_InProc"]
+  W2 ==> L2["VoltMon"]
+  WDD[("SWC_X_Wrp.sldd")]
+  W1 & W2 & W3 & W4 -.-> WDD`,
+};
+
+function check(W, src, dir){
+  const m = W.parse(src); m.dir = dir;
+  const L = W.layoutFlow(m), probs = new Set();
+  const hit = (a, b, e = 0.5) => a.x0 < b.x1 - e && b.x0 < a.x1 - e && a.y0 < b.y1 - e && b.y0 < a.y1 - e;
+  const anc = G => { const a = []; for (let c = G; c; c = c.parent) a.push(c); return a; };
+  const nb = n => ({ x0: n.x - n.w / 2, y0: n.y - n.h / 2, x1: n.x + n.w / 2, y1: n.y + n.h / 2 });
+  const segs = pts => pts.slice(1).map((q, i) => [pts[i], q]).filter(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5);
+  const sbox = ([a, b]) => ({ x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) });
+  const ns = [...m.nodes.values()];
+  for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) if (hit(nb(ns[i]), nb(ns[j]))) probs.add(`nodes ${ns[i].id}/${ns[j].id} overlap`);
+  for (const G of m.groups){ if (!G.box) continue;
+    for (const n of ns){ const inG = anc(n.group).includes(G), b = nb(n);
+      if (!inG && hit(b, G.box)) probs.add(`${n.id} inside group ${G.label}`);
+      if (inG && !(b.x0 >= G.box.x0 - .5 && b.x1 <= G.box.x1 + .5 && b.y0 >= G.box.y0 - .5 && b.y1 <= G.box.y1 + .5)) probs.add(`${n.id} sticks out of ${G.label}`); }
+    for (const H of m.groups) if (H !== G && H.box && !anc(H).includes(G) && !anc(G).includes(H) && G.label < H.label && hit(G.box, H.box)) probs.add(`groups ${G.label}/${H.label} overlap`);
+  }
+  const all = [];
+  for (const R of [...L.edges, ...L.loops]){
+    const S = segs(R.pts), id = `${R.e.from}→${R.e.to}`;
+    // the drawn path must be the checked geometry: same start and end point
+    const nums = R.d.match(/-?\d+(\.\d+)?/g).map(Number);
+    if (Math.hypot(nums[0] - R.pts[0][0], nums[1] - R.pts[0][1]) > 0.2 || Math.hypot(nums.at(-2) - R.pts.at(-1)[0], nums.at(-1) - R.pts.at(-1)[1]) > 0.2)
+      probs.add(`${id}: drawn path does not match its geometry`);
+    // an end may be a subgraph: then it must land on the subgraph's box
+    const endOf = (nid, G) => G ? { x: (G.box.x0 + G.box.x1) / 2, y: (G.box.y0 + G.box.y1) / 2, w: G.box.x1 - G.box.x0, h: G.box.y1 - G.box.y0, grp: G } : m.nodes.get(nid);
+    const A = endOf(R.e.from, R.e.fromG), B = endOf(R.e.to, R.e.toG);
+    if (S.some(([a, b]) => Math.abs(a[0] - b[0]) > .5 && Math.abs(a[1] - b[1]) > .5)) probs.add(`${id} has a diagonal segment`);
+    const on = (n, p) => { const b = nb(n); return p[0] >= b.x0 - 1 && p[0] <= b.x1 + 1 && p[1] >= b.y0 - 1 && p[1] <= b.y1 + 1; };
+    if (!on(A, R.pts[0])) probs.add(`${id} does not start on its node`);
+    if (!on(B, R.pts.at(-1))) probs.add(`${id} does not end on its node`);
+    const last = S.at(-1); if (Math.hypot(last[0][0] - last[1][0], last[0][1] - last[1][1]) < 10) probs.add(`${id} final run too short for arrow`);
+    for (const n of ns){ if (n === A || n === B) continue; const b = nb(n); b.x0 += 2; b.y0 += 2; b.x1 -= 2; b.y1 -= 2;
+      if (S.some(s => hit(sbox(s), b, 0))) probs.add(`${id} passes through ${n.id}`); }
+    for (const G of m.groups){ if (!G.box) continue; const tb = { x0: G.box.x0 + 8, y0: G.box.y0 + 4, x1: G.box.x0 + 16 + G.t.w, y1: G.box.y0 + 8 + G.t.h };
+      if (S.some(s => hit(sbox(s), tb, 0))) probs.add(`${id} crosses title of ${G.label}`); }
+    S.forEach(s => all.push([id, s]));
+  }
+  for (const R of [...L.edges, ...L.loops]){ if (!R.label) continue;
+    const id = `${R.e.from}→${R.e.to}`, l = R.label;
+    const lb = { x0: l.x - l.t.w / 2 + 2, y0: l.y - l.t.h / 2 + 2, x1: l.x + l.t.w / 2 - 2, y1: l.y + l.t.h / 2 - 2 };
+    for (const [oid, s] of all) if (oid !== id && hit(sbox(s), lb, 0)) { probs.add(`label of ${id} crossed by ${oid}`); break; }
+  }
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++){
+    const [ia, [a, b]] = all[i], [ib, [c, d]] = all[j]; if (ia === ib) continue;
+    const v1 = Math.abs(a[0] - b[0]) < .5, v2 = Math.abs(c[0] - d[0]) < .5, ax = v1 ? 0 : 1, k = v1 ? 1 : 0;
+    if (v1 === v2 && Math.abs(a[ax] - c[ax]) < 2){
+      const o = Math.min(Math.max(a[k], b[k]), Math.max(c[k], d[k])) - Math.max(Math.min(a[k], b[k]), Math.min(c[k], d[k]));
+      if (o > 3) probs.add(`${ia} and ${ib} overlap`);
+    }
+  }
+  return [...probs];
+}
+
+document.getElementById('app').onload = () => {
+  const W = document.getElementById('app').contentWindow, body = document.querySelector('tbody');
+  let pass = 0, fail = 0;
+  const cases = { ...W.eval('EXAMPLES'), ...STRESS };   // top-level const is not a window property
+  for (const [name, src] of Object.entries(cases)){
+    if (W.parse(src).type !== 'flow') continue;
+    for (const dir of ['TB', 'LR', 'BT', 'RL']){
+      let probs; try { probs = check(W, src, dir); } catch (e){ probs = ['threw: ' + e.message]; }
+      probs.length ? fail++ : pass++;
+      body.insertAdjacentHTML('beforeend', `<tr><td>${name}</td><td>${dir}</td><td class="${probs.length ? 'bad' : 'ok'}">${probs.length ? probs.join('<br>') : 'pass'}</td></tr>`);
+    }
+  }
+  const sum = document.getElementById('sum');
+  sum.textContent = `${pass} passed, ${fail} failed`; sum.className = fail ? 'bad' : 'ok';
+  document.title = `${fail ? 'FAIL' : 'PASS'} ${pass}/${pass + fail}`;
+};
+</script>
+</body>
+</html>
